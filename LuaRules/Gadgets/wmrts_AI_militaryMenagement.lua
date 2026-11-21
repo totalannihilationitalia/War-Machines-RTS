@@ -1,7 +1,7 @@
 function gadget:GetInfo()
 	return {
 		name      = "WMRTS Squad Commander AI",
-		desc      = "AI V20 for War Machnines RTS",
+		desc      = "AI V21 for War Machnines RTS",
 		author    = "molix",
 		date      = "2025",
 		license   = "GPL",
@@ -29,9 +29,10 @@ end
 -- 03/03/2026 = inserita gestione "recupero orfani", ossia quelle unità che per qualche ragione di guerra (fabbrica distrutta, sotto attacco ecc) non riesce ad inserirsi in un gruppo e quindi non riceverebbe ordini
 -- 06/03/2026 = irrobustito il codice (la gestione delle unità ora viene fatta esclusivamente da tabelle cosi da avere i gruppi corretti). Rimossa temporaneamente la gestione del recupero orfani in quanto con le tabelle esisteranno orfani solo se le fabbriche vengono distrutte durante la produzione del gruppo
 -- 18/11/2026 = road to V21, aggiungo la funzione GiveDefenceOrder (voglio diversificare le azioni attacco in attacco e attacco in difesa)
+-- 21/11/2026 = V21, aggiungo la funzione per controllare tutte le unità idle in attesa di raggrupparsi e dentro il raggio base durante un attacco, riceveranno ordini temporanei di difesa altrimenti rimarrebbero ferme in attesa di raggruppamento prima di ricevere ordini. sucessivamente tutto come prima (si raggruppano e vengono controllate normalmente)
 
 
--- to do LIST ################################
+--[[ to do LIST ################################
 -- includere i radar nelle costruzioni!!
 -- aggiungere il trasporto?? (gadget esterno??)
 -- risolvere il bersaglio dei bombardieri, loro attaccano direttamente l'unita tramite ID, ma se l'unità è al buio dal LOS, o dalla nebbia, queste vanno al punto target ma non sparano.
@@ -39,6 +40,16 @@ end
 --	-- o aumentare il raggio visuale dei bombardieri
 --  -- o implementare la logica di attacco utilizzata nel "wmrts_AI_longWeaponManagement.lua" per i LRA
 -- implementare i SUB
+]]--
+1) Se siamo in difesa pesante: i gruppi in preparazione nel secchiello rimangono in attesa di finire il gruppo, prima di essere impiegate per la battaglia. Si può utilizzarle temporaneamente per la distruzione del nemico solo in modalità difesa pesante?
+se esce da questa modalità tornano dove erano o rimangono in attesa di completamento gruppo
+2) armliche bersaglia target stupidi (come estrattore T2). Creareuna lista di priorità??? anzi c'è , valuta se armliche è inserito male
+3) armbertha spara sempre nello stesso punto ma non c'è nessuno!!!!!!!!!!! cosa è falllato???
+4) quando arriviamo a fare i phoenix c'è sempre un tempo di attesa infinito... deve farne 15, poi metterci anche i due liche, meglio spezzare ??? se avesse magari energia e metallo l'ai...
+5) lvl 10 fare almeno 1+ estrattore metalli lvl 2
+6) se siamo in difesa leggera, controllare le unità nemiche, se sono T3 imposta difesa pesante. In realtà bastano anche 5 icucambell ( T2) per mettere in crisi la difesa... valutare
+7) alla fine i bombardieri stanno bombardando aerei (il liche e gli armthund)... che ci sia una lista delle prioritàà fallata??
+8) fare stato difesa pesante nell'elnco dei livelli? perchè 35 unità sono tante per il livello 12, ma 10 unità sono tante al livello 2!!!
 --[[
 nello units database, ho inserito le seguenti unità:
 ICU: armmark (radar mobile), armjam (jammer mobile).
@@ -848,6 +859,51 @@ local function SplitUnitsByRadius(unitList, bPos, bRad)
     return unitsInside, unitsOutside
 end
 
+-- Funzione per trovare tutte le unità in attesa di raggruppamento (nei bucket delle fabbriche)
+-- già costruite e (opzionalmente) idle, divise tra dentro e fuori il raggio della base.
+-- Restituisce liste di tabelle { id = unitID, squadType = "..." }
+local function SplitGroupingUnitsByRadius(teamID, bPos, bRad, onlyIdle)
+    local unitsInside = {}
+    local unitsOutside = {}
+
+    if not bPos or not bRad then return unitsInside, unitsOutside end
+
+    local radSq = bRad * bRad
+
+    for fID, fData in pairs(factories) do
+        if fData.teamID == teamID and fData.inUso and fData.bucket then
+            for i = 1, #fData.bucket do
+                local uID = fData.bucket[i]
+                if Spring.ValidUnitID(uID) and not Spring.GetUnitIsDead(uID) then
+                    -- 1. Controlliamo che l'unità sia uscita dalla fabbrica (costruzione al 100%)
+                    local _, _, _, _, buildProgress = Spring.GetUnitHealth(uID)
+                    if buildProgress and buildProgress >= 1 then
+                        -- 2. Controlliamo se è idle (se onlyIdle == true)
+                        local isIdle = (Spring.GetCommandQueue(uID, 0) == 0)
+                        if (not onlyIdle) or isIdle then
+                            local ux, _, uz = Spring.GetUnitPosition(uID)
+                            if ux then
+                                local dx = ux - bPos.x
+                                local dz = uz - bPos.z
+                                local distSq = (dx * dx) + (dz * dz)
+
+                                local unitInfo = { id = uID, squadType = fData.squadType }
+                                if distSq <= radSq then
+                                    table.insert(unitsInside, unitInfo)
+                                else
+                                    table.insert(unitsOutside, unitInfo)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return unitsInside, unitsOutside
+end
+
 -- Funzione per trovare il bersaglio in tutta la mappa (verrà utilizzata nella modalità attacco)
 local function GetSmartEnemyTarget(myTeamID, squadType)
 	local allUnits = Spring.GetAllUnits()
@@ -1325,6 +1381,19 @@ function gadget:GameFrame(n)
     -- 5) GESTIONE SQUADRE (Monitoraggio e Re-targeting)
     -- Eseguiamo questo ogni 90 frame (3 secondi) per non pesare sulla CPU
     if n % 90 == 0 then
+        -- 5a) Gestione delle unità idle in attesa di raggruppamento (le gestisco ad esempio se lo stato di guerre diventa "difesa leggera" o "Difesa pesante", altrimenti rimarrebbero ferme fino al raggruppamento #### Valutare se tenere solo per difesa_leggera
+        for teamID, _ in pairs(aiTeamIDs) do
+            if warStatus[teamID] == "difesa_pesante" or warStatus[teamID] == "difesa_leggera" then
+                local insideBucket, _ = SplitGroupingUnitsByRadius(teamID, basePoint[teamID], baseRadius[teamID], true)
+                for _, uInfo in ipairs(insideBucket) do
+                    local target = GetSmartEnemyTargetInBaseRadious(teamID, uInfo.squadType)
+                    if target then
+                        GiveAttackOrder(uInfo.id, target, uInfo.squadType)
+                    end
+                end
+            end
+        end	
+        -- 5b) Gestione squadre già completate (gruppo creato)		
         for sID, sData in pairs(squads) do
             local anyAlive = false
             local anyIdle = false		-- c'è almeno un'unità idle in questa squadra? per idle si intende che non ha ordini in "queque" (l'ordine verrà poi dato alla singola unità idle)
@@ -1342,14 +1411,14 @@ function gadget:GameFrame(n)
             end
 
             if anyAlive then 	-- se le unità sono vive
-				if warStatus[teamID] == "difesa_pesante" then	-- spostato fuori da anyidle, le unità devono rientrare sempre (attenzione alla frequenza del comando 3 sec. Va testato per vedere se le unità si fermano e ripartono
+				if warStatus[teamID] == "difesa_pesante" then	-- spostato fuori da anyidle perchè le unità devono rientrare subito anche se hanno ordini (anche quelle fuori dal raggio). (attenzione alla frequenza del comando 3 sec. Va testato per vedere se le unità si fermano e ripartono. testato e funziona tutto correttamente!
 					local target = GetSmartEnemyTargetInBaseRadious(teamID, sData.type) or basePoint[teamID] -- il target in modalità "difesa_pesante" è stabilito dalla funzione GetSmartEnemyTargetInBaseRadious. è stato implementato con "or basePoint[teamID]" perchè  se una di queste unità non ha un target (ad esempio se un aereo anti aereo non ha aerei nella base, esegue comunque un comando fight attorno alla base).
                     for _, uID in ipairs(sData.units) do	-- per tutte le unità...
 --                        if Spring.GetCommandQueue(uID, 0) == 0 then GiveAttackOrder(uID, target, sData.type) end -- diventa come riga successiva
 					GiveAttackOrder(uID, target, sData.type) -- do direttamente il comando di attacco in difesa,  ### ATTENZIONE: in questa fase di difesa pesante,  do il comando a tutte le unità ogni 3 secondi tramite la funzione GiveAttackOrder, funzione che contiene un comando di stop. questo fa si che tutte le unità si stoppano e riprendono...  o si toglie il comando stop nella funzione, o si crea un'ulteriore funzione GiveDefenseOrder
                     end
 --				end
-                elseif anyIdle then	-- se warStatus non è "difesa_pesante" e nel caso in cui le unità diventano idle
+                elseif anyIdle then	-- se warStatus non è "difesa_pesante" e nel caso in cui "In questo gruppo c'è almeno un'unità idle?" (anyidle si applica solo alle unità che fanno parte di un gruppo. non si applica alle unità in attesa di raggruppamento)
                     local targetAttack = GetSmartEnemyTarget(teamID, sData.type)					
                     local targetDefence = GetSmartEnemyTargetInBaseRadious(teamID, sData.type)	
                     local insideUnits, outsideUnits = SplitUnitsByRadius(sData.units, basePoint[teamID], baseRadius[teamID]) 	                    

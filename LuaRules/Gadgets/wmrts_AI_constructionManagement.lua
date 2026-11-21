@@ -473,7 +473,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 				{cat = "CAT_FACTORY_T2", 		count = 6},		
 				{cat = "CAT_LASER_T2", 			count = 1},					
 				{cat = "CAT_FACTORY_T1", 		count = 10},	
-				{cat = "CAT_MEX_T2",            count = 3},	
+				{cat = "CAT_MEX_T2",            count = 4},	
 				{cat = "CAT_SHIELD", 			count = 1},						
 				{cat = "CAT_ENERGY_T2",         count = 4},		
 				{cat = "CAT_AA_T2", 			count = 4},		
@@ -500,7 +500,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 				{cat = "CAT_FACTORY_T3", 		count = 2},						
 				{cat = "CAT_FACTORY_T2", 		count = 6},		
 				{cat = "CAT_FACTORY_T1", 		count = 10},	
-				{cat = "CAT_MEX_T2",            count = 4},					
+				{cat = "CAT_MEX_T2",            count = 5},					
 				{cat = "CAT_ENERGY_T2",         count = 5},	
 				{cat = "CAT_LONG_CANNON", 		count = 2},								
 				{cat = "CAT_LASER_T2", 			count = 4},	
@@ -525,7 +525,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 				{cat = "CAT_FACTORY_T3", 		count = 3},						
 				{cat = "CAT_FACTORY_T2", 		count = 6},		
 				{cat = "CAT_FACTORY_T1", 		count = 10},	
-				{cat = "CAT_MEX_T2",            count = 5},					
+				{cat = "CAT_MEX_T2",            count = 6},					
 				{cat = "CAT_ENERGY_T2",         count = 5},	
 				{cat = "CAT_LASER_T2", 			count = 4},	
 				{cat = "CAT_AA_T2", 			count = 6},	
@@ -1203,6 +1203,8 @@ local function GetBuilderTier(udName, faction)
 	return nil 			-- es. Comandante (puoi decidere se farlo valere come "T1" o escluderlo), vautare in futuro (per ora è già parzialmente impostato)
 end
 
+
+
 -- Tabella modulare dei comportamenti per costruttori idle, utilizzata poi nella funzione "HandleIdleBuildersBehaviour"
 local BUILDER_BEHAVIOURS = {
 
@@ -1371,6 +1373,40 @@ local function HandleIdleBuildersBehaviour(teamID, faction, idleBuilders, factor
 	end
 end
 
+-- Tabella modulare dei comportamenti del Comandante
+local COMMANDER_BEHAVIOURS = {
+
+	-- Costruttore normale: libera la coda al cambio stato (poi verrà inserito in `builders`)
+	["constructor"] = function(comID, teamID, faction, factories, basePos, config, stateChanged)
+		if stateChanged then
+			Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {})
+			Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in CONSTRUCTOR MODE")
+		end
+	end,
+
+	-- Pattuglia intorno alla base (ripristina il patrol anche se interrotto)
+	["patrolbase"] = function(comID, teamID, faction, factories, basePos, config, stateChanged)
+		if stateChanged or Spring.GetCommandQueue(comID, 0) == 0 then
+			Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {})
+			Spring.GiveOrderToUnit(comID, CMD.PATROL, {basePos.x + 150, basePos.y, basePos.z + 150}, {"shift"})
+			Spring.GiveOrderToUnit(comID, CMD.PATROL, {basePos.x - 150, basePos.y, basePos.z - 150}, {"shift"})
+			if stateChanged then
+				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in PATROL MODE")
+			end
+		end
+	end,
+
+	-- Esempio extra: aiuta le fabbriche/cantieri riutilizzando BUILDER_BEHAVIOURS
+	["helpFactory"] = function(comID, teamID, faction, factories, basePos, config, stateChanged)
+		if stateChanged then
+			Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {})
+		end
+		if Spring.GetCommandQueue(comID, 0) == 0 then
+			BUILDER_BEHAVIOURS["helpFactory"](comID, teamID, faction, factories, basePos, config)
+		end
+	end,
+}
+
 --------------------------------------------------------------------------------
 -- 4) GADGET CORE
 --------------------------------------------------------------------------------
@@ -1405,29 +1441,20 @@ end
 			local nFabbriche = CountUnitsInCategory(teamID, "CAT_FACTORY_T1", faction)
 			local nMex = CountUnitsInCategory(teamID, "CAT_MEX_T1", faction) + CountUnitsInCategory(teamID, "CAT_MEX_T2", faction)
 			local nEnergia = CountUnitsInCategory(teamID, "CAT_ENERGY_T1", faction) + CountUnitsInCategory(teamID, "CAT_ENERGY_T2", faction)
-
 			-- Condizioni di fallimento critico:
 			local fallimentoFabbriche = (nFabbriche == 0)
 			local fallimentoMetallo   = (nMex < 2)
 			local fallimentoEnergia   = (nEnergia < 2)
-
 			if fallimentoFabbriche or fallimentoMetallo or fallimentoEnergia then
 				teamLevels[teamID] = 0
-				if commanderCurrentBehaviour[teamID] ~= "constructor" then
-					local comID = GetCommanderID(teamID, faction)
-					if comID then Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {}) end
-				end
-				commanderCurrentBehaviour[teamID] = "constructor"
-
+				commanderCurrentBehaviour[teamID] = nil -- reimposto a nil, fa sì che pochi passaggi più sotto comStateChanged risulti true, quindi il gadget applica subito il combehaviour configurato in AI_BUILD_LEVELS[0].
 				if GG.WMRTS_Levels then GG.WMRTS_Levels[teamID] = 0 end
-
 				local motivo = fallimentoFabbriche and "No Factories" or (fallimentoMetallo and "Low Metal" or "Low Energy") 			--  variabile per debub successivo
 				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Critical Failure (" .. motivo .. ")! Reverting to Level 0.")		--  Debug
 				currentLvl = 0
 			end
-		end
+		end 
 		------------------------------------------------------------------------
-
 		local config = AI_BUILD_LEVELS[currentLvl]
 		if not config then return end
 
@@ -1437,32 +1464,7 @@ end
 		local raggioDinamicoFactory   = 700 + (fvr * 200)
 		UpdateTeamWarStatus(teamID, teamBasePos[teamID], raggioDinamicoFactory)
 
-		------------------------------------------------------------------------
-		-- LOGICA COMPORTAMENTO COMANDANTE (combehaviour)
-		------------------------------------------------------------------------
-		local targetBehaviour = config.combehaviour or "constructor"
 
-		-- Eseguiamo il comando solo se il comportamento è cambiato
-		if commanderCurrentBehaviour[teamID] ~= targetBehaviour then
-			local comID = GetCommanderID(teamID, faction)
-
-			if comID then
-				if targetBehaviour == "patrolbase" then
-					Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {})
-					local bp = teamBasePos[teamID]
-					-- Creiamo un triangolo di pattuglia attorno alla base
-					Spring.GiveOrderToUnit(comID, CMD.PATROL, {bp.x + 150, bp.y, bp.z + 150}, {"shift"})
-					Spring.GiveOrderToUnit(comID, CMD.PATROL, {bp.x - 150, bp.y, bp.z - 150}, {"shift"})
-					Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante (" .. UnitDefs[Spring.GetUnitDefID(comID)].name .. ") in PATROL MODE")
-
-				elseif targetBehaviour == "constructor" then
-					Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {})
-					Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante rimane idle, per essere impegnato come costruttore al prossimo ciclo")
-				end
-
-				commanderCurrentBehaviour[teamID] = targetBehaviour
-			end
-		end
 
 		-- Logica Avanzamento Livello
 		local levelBroken = false
@@ -1483,33 +1485,37 @@ end
 			Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Level Up -> " .. teamLevels[teamID])
 			return
 		end
+-- Identificazione Costruttori, Fabbriche e gestione Comandante
+		local comID = GetCommanderID(teamID, faction)
+		local targetBehaviour = config.combehaviour or "constructor"
+		local comStateChanged = (commanderCurrentBehaviour[teamID] ~= targetBehaviour)
 
-		-- Identificazione Costruttori e Fabbriche
 		local builders = {}
 		local factories = {}
 		local teamUnits = Spring.GetTeamUnits(teamID)
--- rimuovo il ciclo dei costruttori per aggiungere dei filtri ed evitare che le fabbriche possano costruire (andando in errore) building
---[[		for _, uID in ipairs(teamUnits) do
-			local ud = UnitDefs[Spring.GetUnitDefID(uID)]
-			if ud then
-				if ud.canBuild or ud.isBuilder then
-					if Spring.GetCommandQueue(uID, 0) == 0 and not Spring.GetUnitIsBuilding(uID) then
-						table.insert(builders, uID)
-					end
-				end
-				if ud.isFactory then table.insert(factories, uID) end
-			end
-		end
-]]--
+
 		for _, uID in ipairs(teamUnits) do
 			local ud = UnitDefs[Spring.GetUnitDefID(uID)]
 			if ud then
 				if ud.isFactory then
 					table.insert(factories, uID)
-				elseif (not ud.isImmobile) and (ud.canBuild or ud.isBuilder) and ud.buildOptions and (#ud.buildOptions > 0) then 	-- se l'unità è mobile & può costruire o è builder & ha delle buildoption ) {...} 
-					if Spring.GetCommandQueue(uID, 0) == 0 and not Spring.GetUnitIsBuilding(uID) then								-- se tra le precedenti unità questa ha la queque list vuota e non sta costruendo
+				elseif uID ~= comID and (not ud.isImmobile) and (ud.canBuild or ud.isBuilder) and ud.buildOptions and (#ud.buildOptions > 0) then
+					if Spring.GetCommandQueue(uID, 0) == 0 and not Spring.GetUnitIsBuilding(uID) then
 						table.insert(builders, uID)
 					end
+				end
+			end
+		end
+
+		if comID then
+			local behaviourFn = COMMANDER_BEHAVIOURS[targetBehaviour] or COMMANDER_BEHAVIOURS["constructor"]
+			behaviourFn(comID, teamID, faction, factories, teamBasePos[teamID], config, comStateChanged)
+			commanderCurrentBehaviour[teamID] = targetBehaviour
+
+			-- Entra nei `builders` SOLO se il livello prevede "constructor"
+			if targetBehaviour == "constructor" then
+				if comStateChanged or (Spring.GetCommandQueue(comID, 0) == 0 and not Spring.GetUnitIsBuilding(comID)) then
+					table.insert(builders, comID)
 				end
 			end
 		end
