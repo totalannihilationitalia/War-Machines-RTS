@@ -40,7 +40,7 @@ end
 --	-- o aumentare il raggio visuale dei bombardieri
 --  -- o implementare la logica di attacco utilizzata nel "wmrts_AI_longWeaponManagement.lua" per i LRA
 -- implementare i SUB
-]]--
+--------------------------
 1) Se siamo in difesa pesante: i gruppi in preparazione nel secchiello rimangono in attesa di finire il gruppo, prima di essere impiegate per la battaglia. Si può utilizzarle temporaneamente per la distruzione del nemico solo in modalità difesa pesante?
 se esce da questa modalità tornano dove erano o rimangono in attesa di completamento gruppo
 2) armliche bersaglia target stupidi (come estrattore T2). Creareuna lista di priorità??? anzi c'è , valuta se armliche è inserito male
@@ -50,6 +50,7 @@ se esce da questa modalità tornano dove erano o rimangono in attesa di completa
 6) se siamo in difesa leggera, controllare le unità nemiche, se sono T3 imposta difesa pesante. In realtà bastano anche 5 icucambell ( T2) per mettere in crisi la difesa... valutare
 7) alla fine i bombardieri stanno bombardando aerei (il liche e gli armthund)... che ci sia una lista delle prioritàà fallata??
 8) fare stato difesa pesante nell'elnco dei livelli? perchè 35 unità sono tante per il livello 12, ma 10 unità sono tante al livello 2!!!
+]]--
 --[[
 nello units database, ho inserito le seguenti unità:
 ICU: armmark (radar mobile), armjam (jammer mobile).
