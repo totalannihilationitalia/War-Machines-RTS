@@ -41,6 +41,8 @@
 costruire air repair
 costruire logica espansiva della base (al livello 10 e anche prima arrivi ad aver già occupato lo spazio massimo ammissibile)
 nanotower
+9) proseguire col livello 13!! testare
+10 ) per debug, inserire messaggio al raggiungimento del livello max!!!!!!!!!!!!!!!!!!
 ########################################
 	--]]
 
@@ -373,7 +375,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 				{cat = "CAT_CONSTRUCTORS_T2", 	count = 2},			
 				{cat = "CAT_ENERGY_T1_2",       count = 2},		-- gli altri fatti in precedenza se vengono distrutti "pazienza"
 				{cat = "CAT_MEX_T1",            count = 2},		
-				{cat = "CAT_MEX_T2",            count = 1},					
+				{cat = "CAT_MEX_T2",            count = 2},					
 			} 	-- end requisiti di livello
 		},		-- end livello  [n]		
 		[6] = {													-- reminder: aggiorna anche le costruzioni di livello corrispondente nel gadget military
@@ -414,7 +416,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 				{cat = "CAT_ENERGY_T1_2",       count = 4},
 				{cat = "CAT_MEX_T1",            count = 1},		
 				{cat = "CAT_ENERGY_T1_2",       count = 5},
-				{cat = "CAT_MEX_T2",            count = 2},					
+				{cat = "CAT_MEX_T2",            count = 3},					
 				{cat = "CAT_AA_T2", 			count = 1},					
 --				{cat = "CAT_LASER_T2", 			count = 1},							
 			} 	-- end requisiti di livello
@@ -451,7 +453,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 				{cat = "CAT_FACTORY_T1", 		count = 9},	
 				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
 				{cat = "CAT_CONSTRUCTORS_T2", 	count = 5},			
-				{cat = "CAT_MEX_T2",            count = 3},					
+				{cat = "CAT_MEX_T2",            count = 4},					
 				{cat = "CAT_ENERGY_T2",         count = 3},	
 				{cat = "CAT_CANNON_T2",         count = 3},		
 				{cat = "CAT_AA_T2", 			count = 2},						
@@ -473,7 +475,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 				{cat = "CAT_FACTORY_T2", 		count = 6},		
 				{cat = "CAT_LASER_T2", 			count = 1},					
 				{cat = "CAT_FACTORY_T1", 		count = 10},	
-				{cat = "CAT_MEX_T2",            count = 4},	
+				{cat = "CAT_MEX_T2",            count = 5},	
 				{cat = "CAT_SHIELD", 			count = 1},						
 				{cat = "CAT_ENERGY_T2",         count = 4},		
 				{cat = "CAT_AA_T2", 			count = 4},		
