@@ -41,7 +41,7 @@
 costruire air repair
 costruire logica espansiva della base (al livello 10 e anche prima arrivi ad aver già occupato lo spazio massimo ammissibile)
 nanotower
-9) proseguire col livello 13!! testare
+9) proseguire col livello 13!! verificare 
 10 ) per debug, inserire messaggio al raggiungimento del livello max!!!!!!!!!!!!!!!!!!
 ########################################
 	--]]
@@ -1366,10 +1366,12 @@ local function HandleIdleBuildersBehaviour(teamID, faction, idleBuilders, factor
 		if tier == "T1" and activeT1 < maxT1 then
 			if behaviourFn(bID, teamID, faction, factories, basePos, config) then
 				activeT1 = activeT1 + 1
+				table.remove(idleBuilders, i)	-- rimuovo il builder selezionato dalla tabella idleBuilders
 			end
 		elseif tier == "T2" and activeT2 < maxT2 then
 			if behaviourFn(bID, teamID, faction, factories, basePos, config) then
 				activeT2 = activeT2 + 1
+				table.remove(idleBuilders, i)	-- rimuovo il builder selezionato dalla tabella idleBuilders
 			end
 		end
 	end
@@ -1492,8 +1494,8 @@ local COMMANDER_BEHAVIOURS = {
 		local targetBehaviour = config.combehaviour or "constructor"
 		local comStateChanged = (commanderCurrentBehaviour[teamID] ~= targetBehaviour)
 
-		local builders = {}
-		local factories = {}
+		local builders = {} 	-- è la lista (tabella), creata da zero ogni volta che gira ProcessAITeam (ogni 150 frame), che contiene la lista degli ID dei costruttori di quel team che in quel momento sono idle (cioè con coda ordini vuota e che non stanno costruendo nulla).
+		local factories = {}	-- è la lista (tabella), degli ID di tutte le fabbriche possedute da quel team in quel momento, e viene ricreata da zero ad ogni ciclo (ProcessAITeam).  contiene tutte le fabbriche del team (ud.isFactory), indipendentemente dal fatto che siano ferme, stiano producendo o siano ancora un cantiere in costruzione
 		local teamUnits = Spring.GetTeamUnits(teamID)
 
 		for _, uID in ipairs(teamUnits) do
@@ -1581,7 +1583,7 @@ local COMMANDER_BEHAVIOURS = {
 											Spring.GiveOrderToUnit(bID, -uDef.id, {bx, by, bz, 0}, {})
 										end
 
-										table.remove(builders, i)
+										table.remove(builders, i)	-- rimuovo dalla tabella builders  il costruttore che è stato ingaggiato
 										started = started + 1
 										assigned = true
 										break
@@ -1589,20 +1591,8 @@ local COMMANDER_BEHAVIOURS = {
 								end -- fine if CanBuilderBuild
 							end -- fine for builders
 						end -- fine if totalFree
---[[ --------------------------------------------------------------------------
-						-- LOG DI DEBUG AVANZATO ## prima versione
-						if not assigned and (n % 450 == 0) then
-							if totalFree == 0 then
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - STALLO: Nessun costruttore LIBERO per costruire " .. unitName)
-							elseif not capableFound then
---								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - ERRORE COSTRUTTORE: " .. totalFree .. " costruttori liberi, ma NESSUNO sa costruire " .. unitName)
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - ERRORE COSTRUTTORE: " .. totalFree .. " costruttori liberi (primo: " .. UnitDefs[Spring.GetUnitDefID(builders[1])].name .. "), ma NESSUNO sa costruire " .. unitName) -- versione più strutturata
-							else
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - SPAZIO PIENO: Costruttori pronti, ma non trovo una posizione valida (SafePos) per " .. unitName)
-							end
-						end
-]]--
-						-- LOG DI DEBUG AVANZATO ## seconda versione
+
+						-- LOG DI DEBUG AVANZATO 
 						if not assigned and (n % 450 == 0) then
 							if totalFree == 0 then
 								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - STALLO: Nessun costruttore LIBERO per costruire " .. unitName)
@@ -1643,17 +1633,17 @@ local COMMANDER_BEHAVIOURS = {
 									started = started + 1
 									break
 								end
-							end -- fine canProduce
-						end -- fine for factories
-					end -- fine if isBuilding / else
-				end -- fine if uDef
-			end -- fine if totalPresent
-		end -- fine for requisiti
-		------------------
-		-- da qui in poi sono rimasti  effettivamente tutti gli altri costruttori che rimangono idle, sfuttarli "da questa riga in poi"
-		------------------
-		HandleIdleBuildersBehaviour(teamID, faction, builders, factories, config, teamBasePos[teamID])
-	end -- fine ProcessAITeam
+								end -- fine canProduce
+							end -- fine for factories
+						end -- fine if isBuilding / else
+					end -- fine if uDef
+				end -- fine if totalPresent
+			end -- fine for requisiti
+			------------------
+			-- da qui in poi sono rimasti  effettivamente tutti gli altri costruttori che rimangono idle, sfuttarli "da questa riga in poi"
+			------------------
+			HandleIdleBuildersBehaviour(teamID, faction, builders, factories, config, teamBasePos[teamID])
+		end -- fine ProcessAITeam
 
 	function gadget:GameFrame(n)
 		if n < 35 then return end
