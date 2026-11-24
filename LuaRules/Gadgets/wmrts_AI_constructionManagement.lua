@@ -30,6 +30,7 @@
 	-- 19/03/2026 = Added Andronians faction. Molix
 	-- 19/11/2026 = Implementati controlli di raggiungimento metalspot/upgrademetal. Molix
 	-- 20/11/2026 = V21Implementato impiego di costruttori idle, ora, tramite le configurazioni, è possibile scegliere quanti costruttori andranno ad aiutare le costruzioni piuttosto che rimanere idle
+	-- 24/11/2026 = sepato builderBehaviour in builderBehaviourT1 e builderBehaviourT2 cosi posso assegnare un comportamento differente ai builder di Tech differente
 	
 	-- TO DO
 
@@ -237,12 +238,14 @@ nanotower
 	-- "combehaviour=" è il comportamento del comandante in quello specifico livello. può essere
 	--			= constructor, 		ossia si comporta come un costruttore che costruisce delle building, importante ad esempio nei primi livelli
 	--			= patrolbase,		ossia esegue un patrol intorno al centro della base, cosi da aiutare le costruzioni.
+	--			= helpFactory, 		aiuta le fabbriche più vicine
 	-- "T2metalBuildType" gestisce come vengono costruiti gli estrattori T2:
 	--			= new,				default - l'estrattore T2 viene costruito su uno spot di metallo libero
 	--			= upgrade,			l'AI preferirà potenziare i mex esistenti a partire da quelli più vicino alla base
-	-- "builderT1CanHelp" = 2, 	numero massimo assoluto di costruttori idle T1 (idle, cioè che non hanno ordini in corso e son fermi a far niente) che possono essere impiegati per altre mansioni (raccogliere, aiutare, riparare).(Se omesso vale 0)						
-	-- "builderT2CanHelp" = 2, 	numero massimo assoluto di costruttori idle T2 (idle,  cioè che non hanno ordini in corso e son fermi a far niente) che possono essere impiegati per altre mansioni (raccogliere, aiutare, riparare).(Se omesso vale 0)	
-	-- "builderBehaviour" definisce la mansione che possono avere i suddetti costruttori e sono:
+	-- "extra_builderT1CanHelp" = 2, 	numero massimo assoluto di costruttori idle T1 (idle, cioè che non hanno ordini in corso e son fermi a far niente) che possono essere impiegati per altre mansioni (raccogliere, aiutare, riparare).(Se omesso vale 0)						
+	-- "extra_builderT2CanHelp" = 2, 	numero massimo assoluto di costruttori idle T2 (idle,  cioè che non hanno ordini in corso e son fermi a far niente) che possono essere impiegati per altre mansioni (raccogliere, aiutare, riparare).(Se omesso vale 0)	
+	-- "builderBehaviourT1" (o T2) definisce la mansione che possono avere rispettivamente i suddetti costruttori e sono:
+	-- !!! può essere a comando singolo (es "helpUnits",) oppure a tabella con ordini prioritari (es. { "raccolta", "repair" },). Nel secondo modo, se non c'è niente da raccogliere, allora ripara
 	--			= "helpFactory": aiuta la fabbrica più vicina (a finire la fabbrica stessa se è in costruzione, oppure ad accelerare una sola unità in produzione nella fabbrica e poi torna idle). 
 	--			= "repair": ripara l'edificio o l'unità danneggiata (o in costruzione) più vicina. 
 	--			= "helpUnits": aiuta a finire i cantieri aperti (buildProgress < 1) più vicini. 
@@ -271,9 +274,10 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 0,			
 			combehaviour = "constructor",
 			T2metalBuildType = "new",
-			builderT1CanHelp = 2, 								
-			builderT2CanHelp = 2, 								
-			builderBehaviour = "repair",						
+			extra_builderT1CanHelp = 2, 								
+			extra_builderT2CanHelp = 2, 								
+			builderBehaviourT1 = { "raccolta", "repair" }, 						
+			builderBehaviourT2 = "helpUnits",									
 			onlyStructureHelp = true,							
 			requisiti = {
 				{cat = "CAT_ALL_CONSTRUCTORS", 	count = 1}, 	-- al livello 0 ne deve avere almeno 1 in totale. In fase di start skirmish è il comandante. In caso di restart AI, può essere qualunque costruttore, se presente. Ecco il motivo per cui metto la categoria "CAT_ALL_CONSTRUCTORS"
@@ -290,9 +294,10 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 0,						
 			combehaviour = "constructor",	
 			T2metalBuildType = "new",		
-			builderT1CanHelp = 2, 							
-			builderT2CanHelp = 2, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 2, 							
+			extra_builderT2CanHelp = 2, 		
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 				
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_CONSTRUCTORS_T1", 	count = 3},
@@ -308,9 +313,10 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 0,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "new",	
-			builderT1CanHelp = 2, 							
-			builderT2CanHelp = 2, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 2, 							
+			extra_builderT2CanHelp = 2, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {		
 				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},		
@@ -326,12 +332,13 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 1,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "new",	
-			builderT1CanHelp = 2, 							
-			builderT2CanHelp = 2, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 2, 							
+			extra_builderT2CanHelp = 2, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 5},
 				{cat = "CAT_MEX_T1",            count = 5},		
 				{cat = "CAT_FACTORY_T1", 		count = 3},			
 				{cat = "CAT_ENERGY_T1_2",       count = 3},
@@ -344,9 +351,10 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 2,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "upgrade",	
-			builderT1CanHelp = 2, 							
-			builderT2CanHelp = 2, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 2, 							
+			extra_builderT2CanHelp = 2, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_CONSTRUCTORS_T2", 	count = 2},	
@@ -354,7 +362,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 				{cat = "CAT_MEX_T2",            count = 1},	
 				{cat = "CAT_ENERGY_T2",      	count = 1},					
 				{cat = "CAT_FACTORY_T1", 		count = 4},			
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 6},
 				{cat = "CAT_MEX_T1",            count = 2},		-- gli altri fatti in precedenza se vengono distrutti "pazienza"				
 				{cat = "CAT_LASER_T1_2", 		count = 1},						
 			} 	-- end requisiti di livello
@@ -364,15 +372,16 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 2,						
 			combehaviour = "patrolbase",		
 			T2metalBuildType = "upgrade",	
-			builderT1CanHelp = 2, 							
-			builderT2CanHelp = 2, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 2, 							
+			extra_builderT2CanHelp = 2, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_FACTORY_T2", 		count = 1},		
 				{cat = "CAT_FACTORY_T1", 		count = 5},	
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_CONSTRUCTORS_T2", 	count = 2},			
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 7},
+				{cat = "CAT_CONSTRUCTORS_T2", 	count = 3},			
 				{cat = "CAT_ENERGY_T1_2",       count = 2},		-- gli altri fatti in precedenza se vengono distrutti "pazienza"
 				{cat = "CAT_MEX_T1",            count = 2},		
 				{cat = "CAT_MEX_T2",            count = 2},					
@@ -383,16 +392,17 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 2,						
 			combehaviour = "patrolbase",
 			T2metalBuildType = "upgrade",	
-			builderT1CanHelp = 2, 							
-			builderT2CanHelp = 2, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 2, 							
+			extra_builderT2CanHelp = 2, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_ENERGY_T2",      	count = 2},				
 				{cat = "CAT_FACTORY_T2", 		count = 1},		
 				{cat = "CAT_FACTORY_T1", 		count = 4},	
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_CONSTRUCTORS_T2", 	count = 3},			
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 8},
+				{cat = "CAT_CONSTRUCTORS_T2", 	count = 4},			
 				{cat = "CAT_ENERGY_T1_2",       count = 3},
 				{cat = "CAT_MEX_T1",            count = 1},		
 				{cat = "CAT_MEX_T2",            count = 2},					
@@ -403,16 +413,17 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 3,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "upgrade",	
-			builderT1CanHelp = 2, 							
-			builderT2CanHelp = 2, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 2, 							
+			extra_builderT2CanHelp = 2, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_ENERGY_T2",      	count = 2},	
 				{cat = "CAT_FACTORY_T2", 		count = 2},		
 				{cat = "CAT_FACTORY_T1", 		count = 6},	
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_CONSTRUCTORS_T2", 	count = 3},			
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 9},
+				{cat = "CAT_CONSTRUCTORS_T2", 	count = 5},			
 				{cat = "CAT_ENERGY_T1_2",       count = 4},
 				{cat = "CAT_MEX_T1",            count = 1},		
 				{cat = "CAT_ENERGY_T1_2",       count = 5},
@@ -426,15 +437,16 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 3,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "upgrade",	
-			builderT1CanHelp = 3, 							
-			builderT2CanHelp = 3, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 3, 							
+			extra_builderT2CanHelp = 3, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_FACTORY_T2", 		count = 4},		
 				{cat = "CAT_FACTORY_T1", 		count = 8},	
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_CONSTRUCTORS_T2", 	count = 4},			
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 10},
+				{cat = "CAT_CONSTRUCTORS_T2", 	count = 6},			
 				{cat = "CAT_MEX_T2",            count = 3},					
 				{cat = "CAT_ENERGY_T2",         count = 3},				
 			} 	-- end requisiti di livello
@@ -444,15 +456,16 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 4,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "new",	
-			builderT1CanHelp = 3, 							
-			builderT2CanHelp = 3, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 3, 							
+			extra_builderT2CanHelp = 3, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 			
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_FACTORY_T2", 		count = 5},		
 				{cat = "CAT_FACTORY_T1", 		count = 9},	
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_CONSTRUCTORS_T2", 	count = 5},			
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 11},
+				{cat = "CAT_CONSTRUCTORS_T2", 	count = 7},			
 				{cat = "CAT_MEX_T2",            count = 4},					
 				{cat = "CAT_ENERGY_T2",         count = 3},	
 				{cat = "CAT_CANNON_T2",         count = 3},		
@@ -465,13 +478,14 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 5,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "new",		
-			builderT1CanHelp = 3, 							
-			builderT2CanHelp = 3, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 3, 							
+			extra_builderT2CanHelp = 3, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 			
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_CONSTRUCTORS_T2", 	count = 5},			
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 12},
+				{cat = "CAT_CONSTRUCTORS_T2", 	count = 8},			
 				{cat = "CAT_FACTORY_T2", 		count = 6},		
 				{cat = "CAT_LASER_T2", 			count = 1},					
 				{cat = "CAT_FACTORY_T1", 		count = 10},	
@@ -490,14 +504,15 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 6,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "new",			
-			builderT1CanHelp = 4, 							
-			builderT2CanHelp = 4, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 4, 							
+			extra_builderT2CanHelp = 4, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 			
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_SHIELD", 			count = 3},				
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_CONSTRUCTORS_T2", 	count = 5},	
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 13},
+				{cat = "CAT_CONSTRUCTORS_T2", 	count = 10},	
 				{cat = "CAT_LONG_CANNON", 		count = 1},					
 				{cat = "CAT_FACTORY_T3", 		count = 2},						
 				{cat = "CAT_FACTORY_T2", 		count = 6},		
@@ -517,13 +532,14 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 8,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "new",		
-			builderT1CanHelp = 4, 							
-			builderT2CanHelp = 4, 								
-			builderBehaviour = "helpUnits",						
+			extra_builderT1CanHelp = 4, 							
+			extra_builderT2CanHelp = 4, 								
+			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
+			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = false,				
 			requisiti = {			
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_CONSTRUCTORS_T2", 	count = 5},	
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 14},
+				{cat = "CAT_CONSTRUCTORS_T2", 	count = 12},	
 				{cat = "CAT_FACTORY_T3", 		count = 3},						
 				{cat = "CAT_FACTORY_T2", 		count = 6},		
 				{cat = "CAT_FACTORY_T1", 		count = 10},	
@@ -1335,15 +1351,38 @@ local BUILDER_BEHAVIOURS = {
 	end,
 }
 
+-- Questa funzione rileva se nella tabella dei comportamenti dei costruttori idle T1 o T2 è presente una stringa sola oppure una tabella con i comportamenti prioritari (esempio solo raccolta, oppure se c'è raccolta, in caso di fallimento vai ad aiutare la fabbrica o altro a seconda delle priorità)
+local function RunBehaviourList(behaviourConfig, bID, teamID, faction, factories, basePos, config)
+	if not behaviourConfig then return false end
+
+	if type(behaviourConfig) == "string" then
+		local fn = BUILDER_BEHAVIOURS[behaviourConfig]
+		return (fn and fn(bID, teamID, faction, factories, basePos, config)) or false
+	elseif type(behaviourConfig) == "table" then
+		for _, name in ipairs(behaviourConfig) do
+			local fn = BUILDER_BEHAVIOURS[name]
+			if fn and fn(bID, teamID, faction, factories, basePos, config) then
+				Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " esegue: " .. name) -- debug
+				return true -- Appena una mansione trova un bersaglio, si ferma
+			else
+				Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " fallito: " .. name .. ", passo al prossimo") -- debug
+			end
+		end
+	end
+	return false
+end
+
+-- gestione dei costruttori "idle", verrà chiamata al termine del ciclo "ProcessAITeam", ossia: dopo aver esecutato i requisiti base del team, i costruttori che avanzano e che rimangono fermi, verranno utilizzati per altre cose (riparare, aiutare, raccogliere ecc)
 local function HandleIdleBuildersBehaviour(teamID, faction, idleBuilders, factories, config, basePos)
-	local behaviourName = config.builderBehaviour
-	if not behaviourName or #idleBuilders == 0 then return end
+	if #idleBuilders == 0 then return end
 
-	local behaviourFn = BUILDER_BEHAVIOURS[behaviourName]
-	if not behaviourFn then return end
+	local behaviourCfg1 = config.builderBehaviourT1
+	local behaviourCfg2 = config.builderBehaviourT2 or config.builderBehaviourT1
 
-	local maxT1 = config.builderT1CanHelp or 0
-	local maxT2 = config.builderT2CanHelp or 0
+	if not behaviourCfg1 and not behaviourCfg2 then return end
+
+	local maxT1 = config.extra_builderT1CanHelp or 0
+	local maxT2 = config.extra_builderT2CanHelp or 0
 	if maxT1 == 0 and maxT2 == 0 then return end
 
 	-- 1. Contiamo quanti T1/T2 stanno GIA' eseguendo un ordine di aiuto (REPAIR o RECLAIM)
@@ -1359,19 +1398,20 @@ local function HandleIdleBuildersBehaviour(teamID, faction, idleBuilders, factor
 	end
 
 	-- 2. Assegniamo il comportamento ai builder ancora idle fino al raggiungimento del tetto
-	for _, bID in ipairs(idleBuilders) do
+	for i = #idleBuilders, 1, -1 do
+		local bID = idleBuilders[i]
 		local udName = UnitDefs[Spring.GetUnitDefID(bID)].name
 		local tier = GetBuilderTier(udName, faction)
 
-		if tier == "T1" and activeT1 < maxT1 then
-			if behaviourFn(bID, teamID, faction, factories, basePos, config) then
+		if tier == "T1" and behaviourCfg1 and activeT1 < maxT1 then
+			if RunBehaviourList(behaviourCfg1, bID, teamID, faction, factories, basePos, config) then
 				activeT1 = activeT1 + 1
-				table.remove(idleBuilders, i)	-- rimuovo il builder selezionato dalla tabella idleBuilders
+				table.remove(idleBuilders, i)
 			end
-		elseif tier == "T2" and activeT2 < maxT2 then
-			if behaviourFn(bID, teamID, faction, factories, basePos, config) then
+		elseif tier == "T2" and behaviourCfg2 and activeT2 < maxT2 then
+			if RunBehaviourList(behaviourCfg2, bID, teamID, faction, factories, basePos, config) then
 				activeT2 = activeT2 + 1
-				table.remove(idleBuilders, i)	-- rimuovo il builder selezionato dalla tabella idleBuilders
+				table.remove(idleBuilders, i)
 			end
 		end
 	end
@@ -1400,7 +1440,7 @@ local COMMANDER_BEHAVIOURS = {
 		end
 	end,
 
-	-- Esempio extra: aiuta le fabbriche/cantieri riutilizzando BUILDER_BEHAVIOURS
+	-- aiuta le fabbriche/cantieri più vicini
 	["helpFactory"] = function(comID, teamID, faction, factories, basePos, config, stateChanged)
 		if stateChanged then
 			Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {})
@@ -1510,7 +1550,7 @@ local COMMANDER_BEHAVIOURS = {
 				end
 			end
 		end
-
+-- Gestione del comandante
 		if comID then
 			local behaviourFn = COMMANDER_BEHAVIOURS[targetBehaviour] or COMMANDER_BEHAVIOURS["constructor"]
 			behaviourFn(comID, teamID, faction, factories, teamBasePos[teamID], config, comStateChanged)
