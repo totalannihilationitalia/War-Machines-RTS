@@ -29,8 +29,9 @@
 	-- 06/03/2026 = V20, aggiungo un test di raggiungimento della destinazione per i builder, non solo per la costruzione del metallo, ma anche per tutte le altre unità.
 	-- 19/03/2026 = Added Andronians faction. Molix
 	-- 19/11/2026 = Implementati controlli di raggiungimento metalspot/upgrademetal. Molix
-	-- 20/11/2026 = V21Implementato impiego di costruttori idle, ora, tramite le configurazioni, è possibile scegliere quanti costruttori andranno ad aiutare le costruzioni piuttosto che rimanere idle
-	-- 24/11/2026 = sepato builderBehaviour in builderBehaviourT1 e builderBehaviourT2 cosi posso assegnare un comportamento differente ai builder di Tech differente
+	-- 20/11/2026 = road to V21 - Implementato impiego di costruttori idle, ora, tramite le configurazioni, è possibile scegliere quanti costruttori andranno ad aiutare le costruzioni piuttosto che rimanere idle
+	-- 24/11/2026 = separato builderBehaviour in builderBehaviourT1 e builderBehaviourT2 cosi posso assegnare un comportamento differente ai builder di Tech differente
+	-- 25/11/2026 = V21 - Risolto piccolo bug, ora i costruttori vengono chiamati correttamente da HandleIdleBuildersBehaviour. Sono inoltre divisi T1 e T2 ed eseguono ordini singoli o in tabella (vedere builderBehaviourT1 o T2)
 	
 	-- TO DO
 
@@ -1324,27 +1325,55 @@ local BUILDER_BEHAVIOURS = {
 	end,
 
 	-- 4) Raccoglie 1 relitto di metallo alla volta intorno alla base, poi torna idle
+-- 4) Raccoglie 1 relitto di metallo alla volta intorno alla base, poi torna idle
 	["raccolta"] = function(bID, teamID, faction, factories, basePos, config)
+		local udID = Spring.GetUnitDefID(bID)
+		local ud = udID and UnitDefs[udID]
+		-- Verifica che il costruttore possa effettivamente reclamare
+		if not ud or not ud.canReclaim or (ud.reclaimSpeed or 0) <= 0 then
+			return false
+		end
+
 		local bx, _, bz = Spring.GetUnitPosition(bID)
 		local searchRadius = 1500 + ((config.fattoreVariazioneRaggio or 0) * 200)
 		local features = Spring.GetFeaturesInSphere(basePos.x, basePos.y, basePos.z, searchRadius)
 		local bestFeat, minDistSq = nil, math.huge
+		local bestFx, bestFy, bestFz
 
 		for _, fID in ipairs(features) do
-			local metal = Spring.GetFeatureResources(fID) -- primo valore = metallo
-			if metal and metal > 10 then
-				local fx, fy, fz = Spring.GetFeaturePosition(fID)
-				local distSq = (fx - bx)^2 + (fz - bz)^2
-				if distSq < minDistSq and CanBuilderReachPos(bID, fx, fy, fz, faction) then
-					bestFeat = fID
-					minDistSq = distSq
+			local fdID = Spring.GetFeatureDefID(fID)
+			local fd = fdID and FeatureDefs[fdID]
+
+			-- Controlla che la feature esista e sia RECLAMABILE
+			if fd and fd.reclaimable then
+				local metal, _, _, _, reclaimLeft = Spring.GetFeatureResources(fID)
+				if metal and metal > 10 and (not reclaimLeft or reclaimLeft > 0) then
+					local fx, fy, fz = Spring.GetFeaturePosition(fID)
+					local distSq = (fx - bx)^2 + (fz - bz)^2
+					if distSq < minDistSq and CanBuilderReachPos(bID, fx, fy, fz, faction) then
+						bestFeat = fID
+						bestFx, bestFy, bestFz = fx, fy, fz
+						minDistSq = distSq
+					end
 				end
 			end
 		end
 
 		if bestFeat then
-			-- In Spring, per reclamare una singola feature si passa Game.maxUnits + featureID
-			Spring.GiveOrderToUnit(bID, CMD.RECLAIM, {Game.maxUnits + bestFeat}, {}) --
+			Spring.GiveOrderToUnit(bID, CMD.RECLAIM, {Game.maxUnits + bestFeat}, {})
+
+			-- DEBUG: verifica se Spring ha accettato l'ordine in coda
+			local qLen = Spring.GetCommandQueue(bID, 0)
+			local fdName = FeatureDefs[Spring.GetFeatureDefID(bestFeat)].name
+			Spring.Echo(string.format(
+				"RACCOLTA DEBUG Team %d: builder=%s(%d) targetFeat=%s(%d) pos=(%.0f,%.0f) queueLen=%s",
+				teamID, ud.name, bID, tostring(fdName), bestFeat, bestFx, bestFz, tostring(qLen)
+			))
+
+			-- Se l'ordine è stato rifiutato da Spring/AllowCommand, restituisci false così passa al fallback!
+			if not qLen or qLen == 0 then
+				return false
+			end
 			return true
 		end
 		return false
