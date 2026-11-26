@@ -12,8 +12,10 @@ end
 --
 -- 25/03/2026 realizzato questo gadget. Molix
 -- 16/04/2026 aggiunta unità "fantoccio" che esplodono con la features, per aggiungere i detriti. Molix
+-- 27/11/2026 eplosione solo se distrutta, se la feature viene raccolta scompare (sarà l'altro gadget a creare l'effetto reclaim). Molix
 -- TODO
 -- abbinare anche il suono alla feature (ogni feature avrà la sua esplosione visiva e sonora)
+-- 
 
 if (not gadgetHandler:IsSyncedCode()) then
   return
