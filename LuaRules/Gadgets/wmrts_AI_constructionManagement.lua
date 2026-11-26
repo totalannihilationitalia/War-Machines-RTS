@@ -284,26 +284,23 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			onlyStructureHelp = true,							
 			requisiti = {
 				{cat = "CAT_ALL_CONSTRUCTORS", 	count = 1}, 	-- al livello 0 ne deve avere almeno 1 in totale. In fase di start skirmish è il comandante. In caso di restart AI, può essere qualunque costruttore, se presente. Ecco il motivo per cui metto la categoria "CAT_ALL_CONSTRUCTORS"
-				{cat = "CAT_ENERGY_T1",         count = 1},		-- importanti per la logica RESET LIVELLO !! estrattori T1, energia T1 e fabbrica T1 devono essere inclusi in questo livello per andare al successivo, altrimenti la logica del core entra in loop
-				{cat = "CAT_MEX_T1",            count = 1},		-- importanti per la logica RESET LIVELLO !! estrattori T1, energia T1 e fabbrica T1 devono essere inclusi in questo livello per andare al successivo, altrimenti la logica del core entra in loop
-				{cat = "CAT_ENERGY_T1",         count = 2},		-- importanti per la logica RESET LIVELLO !! estrattori T1, energia T1 e fabbrica T1 devono essere inclusi in questo livello per andare al successivo, altrimenti la logica del core entra in loop			
-				{cat = "CAT_MEX_T1",            count = 3}, 
-				{cat = "CAT_ENERGY_T1",         count = 3},		
-				{cat = "CAT_FACTORY_T1",        count = 1}, 	
+				{cat = "CAT_MEX_T1",            count = 2},		-- importanti per la logica RESET LIVELLO !! estrattori T1, energia T1 e fabbrica T1 devono essere inclusi in questo livello per andare al successivo, altrimenti la logica del core entra in loop
+				{cat = "CAT_ENERGY_T1",         count = 2},		-- importanti per la logica RESET LIVELLO !! estrattori T1, energia T1 e fabbrica T1 devono essere inclusi in questo livello per andare al successivo, altrimenti la logica del core entra in loop
+				{cat = "CAT_FACTORY_T1",        count = 2}, 	
 			} 	-- end requisiti di livello
 		},		-- end livello  [n]
 		[1] = {													-- reminder: aggiorna anche le costruzioni di livello corrispondente nel gadget military
 			simultanea = 3,
 			fattoreVariazioneRaggio = 0,						
-			combehaviour = "constructor",	
+			combehaviour = "patrolbase",	
 			T2metalBuildType = "new",		
-			extra_builderT1CanHelp = 2, 							
+			extra_builderT1CanHelp = 3, 							
 			extra_builderT2CanHelp = 2, 		
 			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 				
 			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 3},
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
 				{cat = "CAT_ENERGY_T1",         count = 3},						
 				{cat = "CAT_FACTORY_T1",        count = 2}, 				
 				{cat = "CAT_LASER_T1", 			count = 1},		
@@ -316,13 +313,13 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 0,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "new",	
-			extra_builderT1CanHelp = 2, 							
-			extra_builderT2CanHelp = 2, 								
+			extra_builderT1CanHelp = 3, 							
+			extra_builderT2CanHelp = 3, 								
 			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
 			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
 			requisiti = {		
-				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},		
+				{cat = "CAT_CONSTRUCTORS_T1", 	count = 5},		
 				{cat = "CAT_ENERGY_T1_2",       count = 2},
 				{cat = "CAT_FACTORY_T1", 		count = 3},
 	            {cat = "CAT_MEX_T1",            count = 4},	
@@ -335,8 +332,8 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			fattoreVariazioneRaggio = 1,						
 			combehaviour = "patrolbase",	
 			T2metalBuildType = "new",	
-			extra_builderT1CanHelp = 2, 							
-			extra_builderT2CanHelp = 2, 								
+			extra_builderT1CanHelp = 3, 							
+			extra_builderT2CanHelp = 3, 								
 			builderBehaviourT1 = { "raccolta", "repair", "helpUnits" }, 		
 			builderBehaviourT2 = "helpUnits",				
 			onlyStructureHelp = true,				
@@ -1463,6 +1460,7 @@ local COMMANDER_BEHAVIOURS = {
 	["patrolbase"] = function(comID, teamID, faction, factories, basePos, config, stateChanged)
 		if stateChanged or Spring.GetCommandQueue(comID, 0) == 0 then
 			Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {})
+--			Spring.GiveOrderToUnit(comID, CMD.MOVE, {basePos.x + 150, basePos.y, basePos.z + 150}, {"shift"})				-- aggiunto il 26/11/2026
 			Spring.GiveOrderToUnit(comID, CMD.PATROL, {basePos.x + 150, basePos.y, basePos.z + 150}, {"shift"})
 			Spring.GiveOrderToUnit(comID, CMD.PATROL, {basePos.x - 150, basePos.y, basePos.z - 150}, {"shift"})
 			if stateChanged then
