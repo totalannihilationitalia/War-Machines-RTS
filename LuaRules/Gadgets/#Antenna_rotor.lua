@@ -19,7 +19,7 @@ end
 local BASE_DEF_NAME  = "Station_one_antenna_featdyn_base"
 local ROTOR_DEF_NAME = "Station_one_antenna_featdyn_rot"
 
-local ROTATION_SPEED = 0.02     -- radianti per gameframe (30 frame = 1 sec)
+local ROTATION_SPEED = 0.01     -- radianti per gameframe (30 frame = 1 sec)
 local LINK_RADIUS_SQ = 32 * 32  -- raggio massimo (32 elmo) per associare base e rotore
 
 local TWO_PI = math.pi * 2
