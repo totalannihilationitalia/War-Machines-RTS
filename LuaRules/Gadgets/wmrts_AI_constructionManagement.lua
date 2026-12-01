@@ -32,7 +32,7 @@
 	-- 20/11/2026 = road to V21 - Implementato impiego di costruttori idle, ora, tramite le configurazioni, è possibile scegliere quanti costruttori andranno ad aiutare le costruzioni piuttosto che rimanere idle
 	-- 24/11/2026 = separato builderBehaviour in builderBehaviourT1 e builderBehaviourT2 cosi posso assegnare un comportamento differente ai builder di Tech differente
 	-- 25/11/2026 = V21 - Risolto piccolo bug, ora i costruttori vengono chiamati correttamente da HandleIdleBuildersBehaviour. Sono inoltre divisi T1 e T2 ed eseguono ordini singoli o in tabella (vedere builderBehaviourT1 o T2)
-	-- 01/12/2026 = Road to V22 -> aggiungendo "FOB" (in corso)
+	-- 01/12/2026 = Road to V22 -> aggiungendo "FOB" (in corso), aggiungo variabile di debug ON/OFF
 	
 	-- TO DO
 
@@ -53,6 +53,7 @@ quando il comandante va in patrol, portarlo prima al centro della base + randomp
 
 	if (not gadgetHandler:IsSyncedCode()) then return end
 
+	local attivadebug = false
 	--------------------------------------------------------------------------------
 	-- 1) DATABASE E CONFIGURAZIONE
 	--------------------------------------------------------------------------------
