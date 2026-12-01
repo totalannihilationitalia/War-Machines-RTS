@@ -302,7 +302,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_ENERGY_T1",         count = 3},						
+				{cat = "CAT_ENERGY_T1",         count = 4},						
 				{cat = "CAT_FACTORY_T1",        count = 2}, 				
 				{cat = "CAT_LASER_T1", 			count = 1},		
 				{cat = "CAT_AA_T1", 			count = 1},					
@@ -569,7 +569,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 		                         -- tutte le difese (torrette, scudi, AA) e cercati eventuali altri estrattori.
 		minDistFromBase = 2000,  -- Distanza minima dal centro della base principale (teamBasePos) per fondare una FOB.
 		                         -- Se lo imposti a nil, userà automaticamente (raggioDinamicoFactory + 700).
-		minDistBetween  = 1000,  -- Distanza minima tra il centro di una FOB e quello delle altre FOB già esistenti,
+		minDistBetween  = 800,  -- Distanza minima tra il centro di una FOB e quello delle altre FOB già esistenti,
 		                         -- così l'AI non fonda due avamposti attaccati sullo stesso gruppo di risorse.
 		patrolOffset    = 200,   -- Ampiezza (in elmos) del percorso di pattuglia attorno al centro della FOB
 		                         -- quando i costruttori hanno finito i lavori.
@@ -585,17 +585,19 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 	-- ATTENZIONE: tutte le categorie usate qui devono esistere in ICU, NFA e AND dentro CATEGORY_TO_UNIT.
 	local OUTPOST_BUILD_ORDERS = {
 		[1] = {			-- variante #1 FOB
-			{ cat = "CAT_LASER_T1", count = 2 }, -- 2 torrette laser T1 (costruite dal builder T1)
+			{ cat = "CAT_LASER_T1_2", count = 2 }, -- 2 torrette laser T1 (costruite dal builder T1)
+			{ cat = "CAT_ENERGY_T1_2", count = 2 }, -- 2 centrali T1 avanzato per autosostenersi
 			{ cat = "CAT_AA_T1",    count = 3 }, -- 1 antiaerea T1 (costruita dal builder T1)
-			{ cat = "CAT_MEX_T2",   count = 3 }, -- fino a 3 estrattori T2 nel raggio FOB (costruiti dal T2; se ci sono meno spot non blocca)
+			{ cat = "CAT_MEX_T2",   count = 4 }, -- fino a 3 estrattori T2 nel raggio FOB (costruiti dal T2; se ci sono meno spot non blocca)
 			{ cat = "CAT_SHIELD",   count = 1 }, -- 1 scudo (costruito dal T2)
 			{ cat = "CAT_LASER_T2", count = 2 }, -- 2 torrette pesanti T2 (costruite dal T2)
 			{ cat = "CAT_AA_T2",    count = 3 }, -- 2 antiaeree T2 (costruite dal T2)
 		},
 		[2] = {			-- variante #2 FOB
-			{ cat = "CAT_LASER_T2",  count = 1 },
-			{ cat = "CAT_MEX_T2",    count = 3 },
-			{ cat = "CAT_LASER_T1",  count = 2 },
+			{ cat = "CAT_LASER_T2",  count = 3 },
+			{ cat = "CAT_ENERGY_T1_2", count = 2 }, -- 2 centrali T1 avanzato per autosostenersi			
+			{ cat = "CAT_MEX_T2",    count = 4 },
+			{ cat = "CAT_LASER_T1_2",  count = 2 },
 			{ cat = "CAT_AA_T2",     count = 1 },
 			{ cat = "CAT_SHIELD",    count = 1 },
 			{ cat = "CAT_CANNON_T2", count = 1 }, 
@@ -603,8 +605,9 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 		},
 		[3] = {			-- variante #3 FOB
 			{ cat = "CAT_AA_T1",    count = 2 },
-			{ cat = "CAT_LASER_T1", count = 2 },
-			{ cat = "CAT_MEX_T2",   count = 3 },
+			{ cat = "CAT_ENERGY_T1_2", count = 2 }, -- 2 centrali T1 avanzato per autosostenersi			
+			{ cat = "CAT_LASER_T1_2", count = 4 },
+			{ cat = "CAT_MEX_T2",   count = 4 },
 			{ cat = "CAT_SHIELD",   count = 1 },
 			{ cat = "CAT_AA_T2",    count = 2 },
 			{ cat = "CAT_LASER_T2", count = 2 },
