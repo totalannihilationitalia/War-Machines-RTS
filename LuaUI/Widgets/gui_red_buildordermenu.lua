@@ -12,6 +12,7 @@ function widget:GetInfo()
 	}
 end
 -- 08/04/2026 -- modificato da molix, eliminato il fattore "scaling" per rendere più nitide le immagini. Utilizzati background images. 
+-- 03/12/2026 -- aggiungo i preset di scala. molix
 
 local stateTexture		= LUAUI_DIRNAME.."images/menu/resbar.dds"
 local buttonTexture		= LUAUI_DIRNAME.."images/menu/buildmenu/button.png"
@@ -33,6 +34,9 @@ local CanvasX,CanvasY = 1272,734 --resolution in which the widget was made (for 
 --todo: build categories (eco | labs | defences | etc) basically sublists of buildcmds (maybe for regular orders too)
 
 local iconScaling = true
+local updatehax = false
+
+local UIPresets = VFS.Include("LuaUI/Configs/wmrts_ui_presets.lua") -- carico i preset 03/12/2026 
 
 local Config = {
 	buildmenu = { -- menu delle costruzioni (unità)
@@ -148,54 +152,7 @@ local function RedUIchecks()
 	return true
 end
 
---[[
-local function AutoResizeObjects() --autoresize v2
-	if (LastAutoResizeX==nil) then
-		LastAutoResizeX = CanvasX
-		LastAutoResizeY = CanvasY
-	end
-	local lx,ly = LastAutoResizeX,LastAutoResizeY
-	local vsx,vsy = Screen.vsx,Screen.vsy
-	if ((lx ~= vsx) or (ly ~= vsy)) then
-		local objects = GetWidgetObjects(widget)
-		local scale = vsy/ly
-		local skippedobjects = {}
-		for i=1,#objects do
-			local o = objects[i]
-			local adjust = 0
-			if ((o.movableslaves) and (#o.movableslaves > 0)) then
-				adjust = (o.px*scale+o.sx*scale)-vsx
-				if (((o.px+o.sx)-lx) == 0) then
-					o._moveduetoresize = true
-				end
-			end
-			if (o.px) then o.px = o.px * scale end						-- rescaling della posizione x
-			if (o.py) then o.py = o.py * scale end						-- rescaling della posizione y
---			if (o.sx) then o.sx = o.sx * scale end						-- rescaling della dimensione x -> elimino, molix
---			if (o.sy) then o.sy = o.sy * scale end						-- rescaling della dimensione y -> elimino, molix
---			if (o.fontsize) then o.fontsize = o.fontsize * scale end	-- rescaling del testo
-			if (adjust > 0) then
-				o._moveduetoresize = true
-				o.px = o.px - adjust
-				for j=1,#o.movableslaves do
-					local s = o.movableslaves[j]
-					s.px = s.px - adjust/scale
-				end
-			elseif ((adjust < 0) and o._moveduetoresize) then
-				o._moveduetoresize = nil
-				o.px = o.px - adjust
-				for j=1,#o.movableslaves do
-					local s = o.movableslaves[j]
-					s.px = s.px - adjust/scale
-				end
-			end
-		end
-		LastAutoResizeX,LastAutoResizeY = vsx,vsy
-	end
-end
-]]--
-
-local function AutoResizeObjects() -- autoresize v3 (Fixed Spacing)
+local function AutoResizeObjects(force)
 	if (LastAutoResizeX==nil) then
 		LastAutoResizeX = CanvasX
 		LastAutoResizeY = CanvasY
@@ -203,7 +160,7 @@ local function AutoResizeObjects() -- autoresize v3 (Fixed Spacing)
 	local lx,ly = LastAutoResizeX,LastAutoResizeY
 	local vsx,vsy = Screen.vsx,Screen.vsy
 	
-	if ((lx ~= vsx) or (ly ~= vsy)) then
+	if (force or (lx ~= vsx) or (ly ~= vsy)) then
 		local objects = GetWidgetObjects(widget)
 		local scale = vsy/ly
 
@@ -279,13 +236,6 @@ end
 
 local function CreateGrid(r)
 
--- rimuovo il riquadro interno
---	local background2 = {"rectanglerounded",
---		px=r.px+r.padding,py=r.py+r.padding,
---		sx=(r.isx*r.ix+r.ispreadx*(r.ix-1) +r.margin*2) -r.padding -r.padding,
---		sy=(r.isy*(r.iy)+r.ispready*(r.iy) +r.margin*2) -r.padding -r.padding,
---		color=r.color2,
---	}
 	local background = {"rectangle",
 		px=r.px,py=r.py,
 		sx=r.isx*r.ix+r.ispreadx*(r.ix-1) +r.margin*2,
@@ -306,11 +256,6 @@ local function CreateGrid(r)
 			fadeout_at_deactivation = r.fadetimeOut,
 		},
 		onupdate=function(self)
--- rimuovo il riquadro interno
---			background2.px = self.px + self.padding
---			background2.py = self.py + self.padding
---			background2.sx = self.sx - self.padding - self.padding
---			background2.sy = self.sy - self.padding - self.padding
 		end,
 	}
 	
@@ -368,18 +313,6 @@ local function CreateGrid(r)
 			end},
 		},
 		
-			--[[mouserelease={
-			{1,function(mx,my,self)
-				if r.menuname == "buildmenu" then
-					self.iconscale=(iconScaling and self.iconhoverscale or 1)
-					heldhighlight.iconscale=(iconScaling and self.iconhoverscale or 1)
-					heldhighlight.px = self.px
-					heldhighlight.py = self.py
-					heldhighlight.active = nil
-				end
-			end},
-		},]]--
-		
 		mouseover=function(mx,my,self)
 			self.iconscale=(iconScaling and self.iconhoverscale or 1)
 			mouseoverhighlight.iconscale=(iconScaling and self.iconhoverscale or 1)
@@ -387,15 +320,6 @@ local function CreateGrid(r)
 			mouseoverhighlight.py = self.py
 			mouseoverhighlight.active = nil
 			SetTooltip(self.tooltip)
-			--[[
-			if r.menuname == "buildmenu" then
-				local CurMouseState = {Spring.GetMouseState()} --{mx,my,m1,m2,m3}
-				if CurMouseState[3] or CurMouseState[5] then
-					if self.cmdid ~= nil then
-						Spring.SetActiveCommand(Spring.GetCmdDescIndex(self.cmdid),1,true,false,Spring.GetModKeyState())
-					end
-				end
-			end]]--
 		end,
 		
 		onupdate=function(self)
@@ -417,8 +341,6 @@ local function CreateGrid(r)
 	}
 	
 	New(background)
--- rimuovo riquadro interno
---	New(background2)
 	
 	local backward = New(Copy(icon,true))
 	backward.texture = LUAUI_DIRNAME.."Images/menu/buildmenu/backward.png"
@@ -474,14 +396,15 @@ local function CreateGrid(r)
 	return {
 		["menuname"] = r.menuname,
 		["background"] = background,
---rimuovo riquadro interno
---		["background2"] = background2,
 		["icons"] = icons,
 		["backward"] = backward,
 		["forward"] = forward,
 		["indicator"] = indicator,
 		["staterectangles"] = staterectangles,
 		["staterect"] = staterect,
+		["selecthighlight"] = selecthighlight,
+		["mouseoverhighlight"] = mouseoverhighlight,
+		["heldhighlight"] = heldhighlight,		
 	}
 end
 
@@ -664,8 +587,84 @@ local function UpdateGrid(g,cmds,ordertype)
 	end
 end
 
+local function SyncConfigFromPreset(sizeName)
+	local p = (UIPresets[sizeName] or UIPresets.standard).buildordermenu
+	local o = Config.ordermenu
+	local b = Config.buildmenu
+
+	o.isx, o.isy = p.iconsdimensions, p.iconsdimensions
+	o.ix,  o.iy  = p.x_Nicon_order, p.y_Nicon_order
+	o.ispreadx, o.ispready = p.intButtonsX, p.intButtonsY
+	o.margin   = p.margine
+	o.ancora_x = p.x_orderMenu
+	o.ancora_y = p.ancora_y
+	o.background_texture = p.order_texture
+
+	b.isx, b.isy = p.iconsdimensions, p.iconsdimensions
+	b.ix,  b.iy  = p.x_Nicon_build, p.y_Nicon_build
+	b.ispreadx, b.ispready = p.intButtonsX, p.intButtonsY
+	b.margin   = p.margine
+	b.ancora_x = p.build_ancora_x
+	b.ancora_y = p.ancora_y
+	b.background_texture = p.build_texture
+end
+
+local function ResizeGrid(g, r)
+	local bg = g.background
+	bg.sx = r.isx * r.ix + r.ispreadx * (r.ix - 1) + r.margin * 2
+	bg.sy = r.isy * r.iy + r.ispready * r.iy + r.margin * 2
+	bg.texture = r.background_texture
+	bg.ancora_x = r.ancora_x
+	bg.ancora_y = r.ancora_y
+
+	local rsize = math.floor(r.isy * r.roundedPercentage)
+	for _, h in ipairs({g.selecthighlight, g.mouseoverhighlight, g.heldhighlight}) do
+		h.sx = r.isx
+		h.sy = r.isy
+		h.roundedsize = rsize
+	end
+
+	local idx = 0
+	for y = 1, r.iy do
+		for x = 1, r.ix do
+			idx = idx + 1
+			local ic = g.icons[idx]
+			ic.sx = r.isx
+			ic.sy = r.isy
+			ic.roundedsize = rsize
+			ic.px = bg.px + r.margin + (x - 1) * (r.ispreadx + r.isx)
+			ic.py = bg.py + r.margin + (y - 1) * (r.ispready + r.isy)
+			if (y == r.iy) and (x == r.ix) then
+				g.backward.px  = g.icons[idx - r.ix + 1].px
+				g.forward.px   = g.icons[idx].px
+				g.indicator.px = (g.forward.px + g.backward.px) / 2
+				g.backward.py  = g.icons[idx - r.ix].py + r.isy + r.ispready
+				g.forward.py   = g.backward.py
+				g.indicator.py = g.backward.py
+				for _, nav in ipairs({g.backward, g.forward, g.indicator}) do
+					nav.sx = r.isx
+					nav.sy = r.isy
+				end
+			end
+		end
+	end
+end
+
+local function ApplySizePreset(sizeName)
+	SyncConfigFromPreset(sizeName)
+	if ordermenu and buildmenu then
+		ResizeGrid(ordermenu, Config.ordermenu)
+		ResizeGrid(buildmenu, Config.buildmenu)
+		AutoResizeObjects(true)
+		updatehax = true
+	end
+end
 
 function widget:TextCommand(command)
+	local size = command:match("^wmrts_uisize%s+(%S+)$")
+	if size and UIPresets[size] and PassedStartupCheck then
+		ApplySizePreset(size)
+	end
 	if (string.find(command, "iconspace") == 1  and  string.len(command) == 9) then 
 		iconScaling = not iconScaling
 		--AutoResizeObjects()
@@ -686,13 +685,16 @@ function widget:Initialize()
 	PassedStartupCheck = RedUIchecks()
 	if (not PassedStartupCheck) then return end
 	
+	local savedSize = Spring.GetConfigString("WMRTS_UISize", "standard")
+	SyncConfigFromPreset(savedSize)	
+	
 	ordermenu = CreateGrid(Config.ordermenu)
 	buildmenu = CreateGrid(Config.buildmenu)		-- the list with the largest grid must be last or it will get buggy with mousehovers
 	
 	buildmenu.page = 1
 	ordermenu.page = 1
 	
-	AutoResizeObjects() --fix for displacement on crash issue
+	AutoResizeObjects(true)
 end
 
 local function onNewCommands(buildcmds,othercmds)
@@ -854,7 +856,7 @@ local function hijacklayout()
 	hijackedlayout = true
 	hijackattempts = hijackattempts + 1
 end
-local updatehax = false
+
 local updatehax2 = true
 local firstupdate = true
 local function haxlayout()

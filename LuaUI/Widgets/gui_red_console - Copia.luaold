@@ -10,6 +10,9 @@ function widget:GetInfo()
 	handler   = true, --can use widgetHandler:x()
 	}
 end
+
+-- 08/04/2026 -- modificato da molix, eliminato il fattore "scaling" per rendere più nitide le immagini. Utilizzati background images. 
+
 local NeededFrameworkVersion = 8
 local CanvasX,CanvasY = 1280,734 --resolution in which the widget was made (for 1:1 size)
 --1272,734 == 1280,768 windowed
