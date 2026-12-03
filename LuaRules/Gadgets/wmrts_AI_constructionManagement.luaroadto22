@@ -33,6 +33,7 @@
 	-- 24/11/2026 = separato builderBehaviour in builderBehaviourT1 e builderBehaviourT2 cosi posso assegnare un comportamento differente ai builder di Tech differente
 	-- 25/11/2026 = V21 - Risolto piccolo bug, ora i costruttori vengono chiamati correttamente da HandleIdleBuildersBehaviour. Sono inoltre divisi T1 e T2 ed eseguono ordini singoli o in tabella (vedere builderBehaviourT1 o T2)
 	-- 01/12/2026 = Road to V22 -> aggiungendo "FOB" (in corso), aggiungo variabile di debug ON/OFF
+	-- 02/12/2026 = Road to V22 -> adding storages in level requirements 
 	
 	-- TO DO
 
@@ -308,6 +309,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 				{cat = "CAT_LASER_T1", 			count = 1},		
 				{cat = "CAT_AA_T1", 			count = 1},					
 				{cat = "CAT_MEX_T1",            count = 4},				
+				{cat = "CAT_ESTORAGE_T1",       count = 1},					
 			} 	-- end requisiti di livello
 		},		-- end livello  [n]
 		[2] = {													-- reminder: aggiorna anche le costruzioni di livello corrispondente nel gadget military
@@ -323,6 +325,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			requisiti = {		
 				{cat = "CAT_CONSTRUCTORS_T1", 	count = 5},		
 				{cat = "CAT_ENERGY_T1_2",       count = 2},
+				{cat = "CAT_MSTORAGE_T1",       count = 1},
 				{cat = "CAT_FACTORY_T1", 		count = 3},
 	            {cat = "CAT_MEX_T1",            count = 4},	
 				{cat = "CAT_LASER_T1", 			count = 2},		
@@ -793,7 +796,9 @@ local function UpdateTeamWarStatus(teamID, basePos, currentFactoryRadius)
     GG.AI_BasePos[teamID] = { x = basePos.x, y = basePos.y, z = basePos.z }
     
     -- Debug per vedere cosa sta contando
-     Spring.Echo(string.format("AI Team %d: Nemici Pericolosi (Ground/Naval) = %d -> Stato: %s", teamID, enemyCount, statoGuerra))
+	if attivadebug then
+		Spring.Echo(string.format("AI Team %d: Nemici Pericolosi (Ground/Naval) = %d -> Stato: %s", teamID, enemyCount, statoGuerra))
+	end
 end
 
 -- Questa funzione serve per effettuare l'upgrade degli estrattori di metallo T1. Restituisce l'ID dell'estrattore T1 da upgradare, e le sue posizioni x y e z
@@ -963,8 +968,9 @@ end
 								
 								-- Se non si è mosso (meno di 30 pixel) E non sta costruendo (già verificato sopra)
 								if movedDist < 30 then
-									Spring.Echo("WMRTS_contrMngm_AI: Team "..teamID.." - builder " .. udName .. " bloccato e NON sta costruendo! Blacklisto spot.") -- L'UNITA' E' BLOCCATA!
-									
+									if attivadebug then
+										Spring.Echo("WMRTS_contrMngm_AI: Team "..teamID.." - builder " .. udName .. " bloccato e NON sta costruendo! Blacklisto spot.") -- L'UNITA' E' BLOCCATA!
+									end
 									for i, spot in ipairs(metalSpots) do -- Trova quale spot era (confrontando le coordinate tx, tz)
 										if math.abs(spot.x - tx) < 10 and math.abs(spot.z - tz) < 10 then
 											if not blacklistedSpots[teamID] then blacklistedSpots[teamID] = {} end
@@ -1148,12 +1154,14 @@ end
 --		end
 		
 		------ LOG DI ISPEZIONE ---
-		local logType = isAirConstructor and "ARIA (Ignora Path)" or "TERRA/MARE (Pathfinding)"
-		if bestSpot then
-			local dLin = math.sqrt(minDist)
-			Spring.Echo(string.format("WMRTS_contrMngm_AI: [%s] Team %d - %s: Spot TROVATO! x:%.0f z:%.0f | Dist. Linea Aria: %.0f", udName, teamID, logType, bestSpot.x, bestSpot.z, dLin))
-		else
-			Spring.Echo(string.format("WMRTS_contrMngm_AI: [%s] Team %d - %s: NESSUN SPOT DISPONIBILE!", udName, teamID, logType))
+		if attivadebug then
+			local logType = isAirConstructor and "ARIA (Ignora Path)" or "TERRA/MARE (Pathfinding)"
+			if bestSpot then
+				local dLin = math.sqrt(minDist)
+				Spring.Echo(string.format("WMRTS_contrMngm_AI: [%s] Team %d - %s: Spot TROVATO! x:%.0f z:%.0f | Dist. Linea Aria: %.0f", udName, teamID, logType, bestSpot.x, bestSpot.z, dLin))
+			else
+				Spring.Echo(string.format("WMRTS_contrMngm_AI: [%s] Team %d - %s: NESSUN SPOT DISPONIBILE!", udName, teamID, logType))
+			end
 		end
 		---------------------------
 		if bestSpot then 
@@ -1433,12 +1441,13 @@ local BUILDER_BEHAVIOURS = {
 
 			-- DEBUG: verifica se Spring ha accettato l'ordine in coda
 			local qLen = Spring.GetCommandQueue(bID, 0)
-			local fdName = FeatureDefs[Spring.GetFeatureDefID(bestFeat)].name
-			Spring.Echo(string.format(
-				"RACCOLTA DEBUG Team %d: builder=%s(%d) targetFeat=%s(%d) pos=(%.0f,%.0f) queueLen=%s",
-				teamID, ud.name, bID, tostring(fdName), bestFeat, bestFx, bestFz, tostring(qLen)
-			))
-
+			if attivadebug then		
+				local fdName = FeatureDefs[Spring.GetFeatureDefID(bestFeat)].name
+				Spring.Echo(string.format(
+					"RACCOLTA DEBUG Team %d: builder=%s(%d) targetFeat=%s(%d) pos=(%.0f,%.0f) queueLen=%s",
+					teamID, ud.name, bID, tostring(fdName), bestFeat, bestFx, bestFz, tostring(qLen)
+				))
+			end
 			-- Se l'ordine è stato rifiutato da Spring/AllowCommand, restituisci false così passa al fallback!
 			if not qLen or qLen == 0 then
 				return false
@@ -1460,10 +1469,14 @@ local function RunBehaviourList(behaviourConfig, bID, teamID, faction, factories
 		for _, name in ipairs(behaviourConfig) do
 			local fn = BUILDER_BEHAVIOURS[name]
 			if fn and fn(bID, teamID, faction, factories, basePos, config) then
-				Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " esegue: " .. name) -- debug
+				if attivadebug then	
+					Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " esegue: " .. name) -- debug
+				end	
 				return true -- Appena una mansione trova un bersaglio, si ferma
 			else
-				Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " fallito: " .. name .. ", passo al prossimo") -- debug
+				if attivadebug then
+					Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " fallito: " .. name .. ", passo al prossimo") -- debug
+				end
 			end
 		end
 	end
@@ -1964,7 +1977,9 @@ local COMMANDER_BEHAVIOURS = {
 	["constructor"] = function(comID, teamID, faction, factories, basePos, config, stateChanged)
 		if stateChanged then
 			Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {})
-			Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in CONSTRUCTOR MODE")
+			if attivadebug then
+				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in CONSTRUCTOR MODE")
+			end
 		end
 	end,
 
@@ -1976,7 +1991,9 @@ local COMMANDER_BEHAVIOURS = {
 			Spring.GiveOrderToUnit(comID, CMD.PATROL, {basePos.x + 150, basePos.y, basePos.z + 150}, {"shift"})
 			Spring.GiveOrderToUnit(comID, CMD.PATROL, {basePos.x - 150, basePos.y, basePos.z - 150}, {"shift"})
 			if stateChanged then
-				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in PATROL MODE")
+				if attivadebug then
+					Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in PATROL MODE")
+				end
 			end
 		end
 	end,
@@ -2034,8 +2051,10 @@ local COMMANDER_BEHAVIOURS = {
 				teamLevels[teamID] = 0
 				commanderCurrentBehaviour[teamID] = nil -- reimposto a nil, fa sì che pochi passaggi più sotto comStateChanged risulti true, quindi il gadget applica subito il combehaviour configurato in AI_BUILD_LEVELS[0].
 				if GG.WMRTS_Levels then GG.WMRTS_Levels[teamID] = 0 end
-				local motivo = fallimentoFabbriche and "No Factories" or (fallimentoMetallo and "Low Metal" or "Low Energy") 			--  variabile per debub successivo
-				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Critical Failure (" .. motivo .. ")! Reverting to Level 0.")		--  Debug
+					if attivadebug then
+						local motivo = fallimentoFabbriche and "No Factories" or (fallimentoMetallo and "Low Metal" or "Low Energy") 			--  variabile per debug successivo
+						Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Critical Failure (" .. motivo .. ")! Reverting to Level 0.")		--  Debug
+					end
 				currentLvl = 0
 			end
 		end 
@@ -2057,9 +2076,11 @@ local COMMANDER_BEHAVIOURS = {
 			if CountUnitsInCategory(teamID, req.cat, faction) < req.count then
 				levelBroken = true
 				-- aggiungo debug sotto
-				if (n % 450 == 0) then	-- inizio debug
-					Spring.Echo("AI Team " .. teamID .. " Lvl " .. currentLvl .. " bloccato su: " .. req.cat .. " (" .. CountUnitsInCategory(teamID, req.cat, faction) .. "/" .. req.count .. ")")	-- commento di debug
-				end	-- fine debug
+				if attivadebug then
+					if (n % 450 == 0) then	-- inizio debug
+						Spring.Echo("AI Team " .. teamID .. " Lvl " .. currentLvl .. " bloccato su: " .. req.cat .. " (" .. CountUnitsInCategory(teamID, req.cat, faction) .. "/" .. req.count .. ")")	-- commento di debug
+					end	-- fine debug
+				end
 				break
 			end
 		end
@@ -2067,7 +2088,9 @@ local COMMANDER_BEHAVIOURS = {
 			teamLevels[teamID] = currentLvl + 1
 			if not GG.WMRTS_Levels then GG.WMRTS_Levels = {} end
 			GG.WMRTS_Levels[teamID] = teamLevels[teamID]
-			Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Level Up -> " .. teamLevels[teamID])
+			if attivadebug then
+				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Level Up -> " .. teamLevels[teamID])
+			end
 			return
 		end
 -- Identificazione Costruttori, Fabbriche e gestione Comandante
@@ -2173,19 +2196,20 @@ local COMMANDER_BEHAVIOURS = {
 							end -- fine for builders
 						end -- fine if totalFree
 
-						-- LOG DI DEBUG AVANZATO 
-						if not assigned and (n % 450 == 0) then
-							if totalFree == 0 then
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - STALLO: Nessun costruttore LIBERO per costruire " .. unitName)
-							elseif not capableFound then
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - ERRORE COSTRUTTORE: " .. totalFree .. " costruttori liberi (primo: " .. UnitDefs[Spring.GetUnitDefID(builders[1])].name .. "), ma NESSUNO sa costruire " .. unitName) -- versione più strutturata
-							elseif req.cat == "CAT_MEX_T1" or req.cat == "CAT_MEX_T2" then
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - NESSUNO SPOT: Nessun giacimento libero/raggiungibile per " .. unitName)
-							else
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - SPAZIO PIENO: Costruttori pronti, ma non trovo una posizione valida (SafePos) per " .. unitName)
+						-- LOG DI DEBUG AVANZATO
+						if attivadebug then
+							if not assigned and (n % 450 == 0) then
+								if totalFree == 0 then
+									Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - STALLO: Nessun costruttore LIBERO per costruire " .. unitName)
+								elseif not capableFound then
+									Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - ERRORE COSTRUTTORE: " .. totalFree .. " costruttori liberi (primo: " .. UnitDefs[Spring.GetUnitDefID(builders[1])].name .. "), ma NESSUNO sa costruire " .. unitName) -- versione più strutturata
+								elseif req.cat == "CAT_MEX_T1" or req.cat == "CAT_MEX_T2" then
+									Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - NESSUNO SPOT: Nessun giacimento libero/raggiungibile per " .. unitName)
+								else
+									Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - SPAZIO PIENO: Costruttori pronti, ma non trovo una posizione valida (SafePos) per " .. unitName)
+								end
 							end
 						end
-
 
 					-- CASO B: È un'UNITA' MOBILE COSTRUTTRICE CHE RICHIEDE UNA FABBRICA
 					else
@@ -2209,7 +2233,6 @@ local COMMANDER_BEHAVIOURS = {
 								end
 
 								if not alreadyBuilding then
---									Spring.Echo("WMRTS_contrMngm_AI: Factory " .. fID .. " priority production: inietto l'unità " .. unitName)
 									Spring.GiveOrderToUnit(fID, CMD.INSERT, {1, -uDef.id, 0}, {"alt", "ctrl"})
 									started = started + 1
 									break
@@ -2270,7 +2293,9 @@ local COMMANDER_BEHAVIOURS = {
 					else
 						teamFactions[teamID] = "ICU" -- Default se non trova nulla o è ICU
 					end
-					Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " detected Side: " .. lowerSide .. " -> Assigned Faction: " .. teamFactions[teamID])
+					if attivadebug then
+						Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " detected Side: " .. lowerSide .. " -> Assigned Faction: " .. teamFactions[teamID])
+					end
 				end
 			end
 		end

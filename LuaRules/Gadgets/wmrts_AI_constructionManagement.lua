@@ -33,7 +33,8 @@
 	-- 24/11/2026 = separato builderBehaviour in builderBehaviourT1 e builderBehaviourT2 cosi posso assegnare un comportamento differente ai builder di Tech differente
 	-- 25/11/2026 = V21 - Risolto piccolo bug, ora i costruttori vengono chiamati correttamente da HandleIdleBuildersBehaviour. Sono inoltre divisi T1 e T2 ed eseguono ordini singoli o in tabella (vedere builderBehaviourT1 o T2)
 	-- 01/12/2026 = Road to V22 -> aggiungendo "FOB" (in corso), aggiungo variabile di debug ON/OFF
-	-- 02/12/2026 = Road to V22 -> adding storages in level requirements 
+	-- 02/12/2026 = Road to V22 -> aggiunti magazzini nei requisiti di livello
+	-- 03/12/2026 = Road to V22 -> sistemazione bug: capita che un costruttore reclama estrattore per upgrade, e contemporanemanete un altro costruttore mandato a ripararlo lo ripari mandando in stallo il sistema. Molix
 	
 	-- TO DO
 
@@ -662,7 +663,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 	local metalSpots = {}
 	local scanDone = false
 	local commanderCurrentBehaviour = {} 							-- comportamento del comandante
-	local teamFOBs = {}	-- Tabella che memorizza tutte le FOB attive di ogni team AI tra un ciclo e l'altro. verrà cosi compilata:
+	local teamFOBs = {}												-- Tabella che memorizza tutte le FOB attive di ogni team AI tra un ciclo e l'altro. verrà cosi compilata:
 																																	-- teamFOBs[teamID] = {
 																																	--     [1] = {
 																																	--         pos         = { x = ..., y = ..., z = ... }, -- Coordinate del centro della FOB (lo spot iniziale)
@@ -673,6 +674,16 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 																																	--     },
 																																	--     [2] = { ... }
 																																	-- }	
+	local listupgrmetexT1 = {} 	-- [teamID][mexUnitID] = { isupgrading = false, builderID = nil } -- questa tabella indica quali estrattori sono in fase di upgrade e da chi (serve ad evitare che un costruttore reclami mentre un altro lo ripari, mandando in stallo il lavoro
+	-- Lookup veloce di tutti i nomi degli estrattori T1 presenti nelle fazioni
+	local MEX_T1_NAMES = {}		-- creiamo una tabello con l'elenco dei nomi degli estrasttori di primo livello (compilata con il seguente ciclo for). Vengono inclusi tutti gli estrttori della categoria "CAT_MEX_T1" 
+	for _, factionData in pairs(CATEGORY_TO_UNIT) do
+		if factionData["CAT_MEX_T1"] then
+			for _, name in ipairs(factionData["CAT_MEX_T1"]) do
+				MEX_T1_NAMES[name] = true
+			end
+		end
+	end
 	local TARGET_AI_NAME = "WMAI"									-- nome della AI per assegnarla al team
 	-- Inizializzo le tabelle/variabili globali 
 	if (not GG.AI_RaggioDifesa) then GG.AI_RaggioDifesa = {} end 	-- raggio di difesa della base del team
@@ -801,6 +812,41 @@ local function UpdateTeamWarStatus(teamID, basePos, currentFactoryRadius)
 	end
 end
 
+-- Verifica che gli upgrade in corso siano ancora attivi e pulisce eventuali unità non più valide. Nello specifico la funzione controlla la lista "listupgrmetexT1" sostanzialmente rimuove dalla lista l'estrattore T1 che non appartiene più al team (distrutto, regalato, upgradato) e gestisce "isupgrading" = true o false a seconda che il costruttore assegnato all'upgrade sia vivo o morto (se il costruttore muore mentre sta andando a fare l'upgrade, isupgrading ritorna false per quell'estrattore). 
+local function SyncUpgradeMexList(teamID)
+	if not listupgrmetexT1[teamID] then
+		listupgrmetexT1[teamID] = {}
+	end
+	local teamList = listupgrmetexT1[teamID]
+
+	for mexID, data in pairs(teamList) do
+		-- Se l'estrattore non esiste più o è passato a un altro team, rimuovilo
+		if (not Spring.ValidUnitID(mexID)) or Spring.GetUnitIsDead(mexID) or (Spring.GetUnitTeam(mexID) ~= teamID) then
+			teamList[mexID] = nil
+		elseif data.isupgrading then
+			-- Controlla se il builder assegnato è vivo e ha ancora l'ordine di RECLAIM su questo mexID
+			local stillUpgrading = false
+			local bID = data.builderID
+			if bID and Spring.ValidUnitID(bID) and (not Spring.GetUnitIsDead(bID)) and (Spring.GetUnitTeam(bID) == teamID) then
+				local cmds = Spring.GetUnitCommands(bID, 10)
+				if cmds then
+					for _, cmd in ipairs(cmds) do
+						if cmd.id == CMD.RECLAIM and cmd.params and cmd.params[1] == mexID then
+							stillUpgrading = true
+							break
+						end
+					end
+				end
+			end
+
+			if not stillUpgrading then
+				data.isupgrading = false
+				data.builderID = nil
+			end
+		end
+	end
+end
+
 -- Questa funzione serve per effettuare l'upgrade degli estrattori di metallo T1. Restituisce l'ID dell'estrattore T1 da upgradare, e le sue posizioni x y e z
 local function GetMexT1ToUpgrade(teamID, faction, basePos)
 	local t1MexNames = CATEGORY_TO_UNIT[faction]["CAT_MEX_T1"]
@@ -835,7 +881,23 @@ local function GetMexT1ToUpgrade(teamID, faction, basePos)
 					end
 				end
 			end
+			
+			if not alreadyTargeted then			-- Entra qui solo se attorno a quell’estrattore T1 (entro 64 elmos) non c’è già un estrattore T2 costruito o in costruzione
+				if not listupgrmetexT1[teamID] then listupgrmetexT1[teamID] = {} end			-- È un controllo di sicurezza anti-crash: se nella tabella principale listupgrmetexT1 non esiste ancora la sotto-tabella per questo teamID, la crea al volo come tabella vuota {}.
+				if not listupgrmetexT1[teamID][uID] then										-- un paracadute (fallback) nel caso l’estrattore T1 uID esistesse già sulla mappa senza essere passato da UnitCreated (per esempio se fai un /luarules reload a partita in corso, o se l’unità è stata donata da un alleato). In quel caso lo registra subito nella tabella con isupgrading = false
+					listupgrmetexT1[teamID][uID] = { isupgrading = false, builderID = nil }
+				end
 
+				if not listupgrmetexT1[teamID][uID].isupgrading then		--È il filtro vero e proprio: controlla se quell’estrattore T1 non è già in fase di upgrade da parte di un altro costruttore T2. Se isupgrading è true, lo salta e passa all’estrattore successivo del ciclo for
+					local dist = (ux - basePos.x)^2 + (uz - basePos.z)^2
+					if dist < minDist then		-- Se l’estrattore ha superato tutti i filtri sopra, calcola la distanza al quadrato dal centro della base (basePos, evitando math.sqrt per velocità). Se è più vicino del miglior candidato trovato finora, lo salva in bestMexID e targetPos
+						minDist = dist
+						bestMexID = uID
+						targetPos = {x = ux, y = uy, z = uz}
+					end
+				end
+			end
+--[[
 			if not alreadyTargeted then
 				local dist = (ux - basePos.x)^2 + (uz - basePos.z)^2
 				if dist < minDist then
@@ -844,6 +906,7 @@ local function GetMexT1ToUpgrade(teamID, faction, basePos)
 					targetPos = {x = ux, y = uy, z = uz}
 				end
 			end
+			]]--
 		end
 	end
 	if bestMexID then
@@ -1349,19 +1412,22 @@ local BUILDER_BEHAVIOURS = {
 
 		for _, uID in ipairs(myUnits) do
 			if uID ~= bID then
+				local isUpgradingMex = listupgrmetexT1[teamID] and listupgrmetexT1[teamID][uID] and listupgrmetexT1[teamID][uID].isupgrading
+				if not isUpgradingMex then -- aggiungo il filtro per vedere dalla tabella "listupgrmetexT1" se isupgrading = false
 				local hp, maxHp, _, _, buildProg = Spring.GetUnitHealth(uID)
-				if hp and maxHp and (hp < maxHp or buildProg < 1) then
-					local ud = UnitDefs[Spring.GetUnitDefID(uID)]
-					local isStruct = ud and (ud.isBuilding or ud.isStructure)
-					if (not config.onlyStructureHelp) or isStruct then
-						local ux, uy, uz = Spring.GetUnitPosition(uID)
-						local distSq = (ux - bx)^2 + (uz - bz)^2
-						if distSq < minDistSq and CanBuilderReachPos(bID, ux, uy, uz, faction) then
-							bestTarget = uID
-							minDistSq = distSq
+					if hp and maxHp and (hp < maxHp or buildProg < 1) then
+						local ud = UnitDefs[Spring.GetUnitDefID(uID)]
+						local isStruct = ud and (ud.isBuilding or ud.isStructure)
+						if (not config.onlyStructureHelp) or isStruct then
+							local ux, uy, uz = Spring.GetUnitPosition(uID)
+							local distSq = (ux - bx)^2 + (uz - bz)^2
+							if distSq < minDistSq and CanBuilderReachPos(bID, ux, uy, uz, faction) then
+								bestTarget = uID
+								minDistSq = distSq
+							end
 						end
 					end
-				end
+				end -- if not isUpgradingMex then
 			end
 		end
 
@@ -1379,19 +1445,22 @@ local BUILDER_BEHAVIOURS = {
 		local myUnits = Spring.GetTeamUnits(teamID)
 
 		for _, uID in ipairs(myUnits) do
-			local _, _, _, _, buildProg = Spring.GetUnitHealth(uID)
-			if buildProg and buildProg < 1 then
-				local ud = UnitDefs[Spring.GetUnitDefID(uID)]
-				local isStruct = ud and (ud.isBuilding or ud.isStructure)
-				if (not config.onlyStructureHelp) or isStruct then
-					local ux, uy, uz = Spring.GetUnitPosition(uID)
-					local distSq = (ux - bx)^2 + (uz - bz)^2
-					if distSq < minDistSq and CanBuilderReachPos(bID, ux, uy, uz, faction) then
-						bestTarget = uID
-						minDistSq = distSq
+			local isUpgradingMex = listupgrmetexT1[teamID] and listupgrmetexT1[teamID][uID] and listupgrmetexT1[teamID][uID].isupgrading
+			if not isUpgradingMex then	-- aggiungo il filtro per vedere dalla tabella "listupgrmetexT1" se isupgrading = false	
+				local _, _, _, _, buildProg = Spring.GetUnitHealth(uID)
+				if buildProg and buildProg < 1 then
+					local ud = UnitDefs[Spring.GetUnitDefID(uID)]
+					local isStruct = ud and (ud.isBuilding or ud.isStructure)
+					if (not config.onlyStructureHelp) or isStruct then
+						local ux, uy, uz = Spring.GetUnitPosition(uID)
+						local distSq = (ux - bx)^2 + (uz - bz)^2
+						if distSq < minDistSq and CanBuilderReachPos(bID, ux, uy, uz, faction) then
+							bestTarget = uID
+							minDistSq = distSq
+						end
 					end
 				end
-			end
+			end -- if not isUpgradingMex then
 		end
 
 		if bestTarget then
@@ -2022,6 +2091,7 @@ local COMMANDER_BEHAVIOURS = {
 		if not faction or not CATEGORY_TO_UNIT[faction] then return end
 
 		CheckStuckBuilders(teamID, n) -- Chiama la funzione di controllo costruttori bloccati
+		SyncUpgradeMexList(teamID)	  -- Chiama la funzione per aggiornare tabella di stato degli estrattori T1 (sono in fase di upgrade o no? nel caso da chi?)
 
 		if not teamBasePos[teamID] then
 			local units = Spring.GetTeamUnits(teamID)
@@ -2180,9 +2250,24 @@ local COMMANDER_BEHAVIOURS = {
 
 									-- controllo se l'unità riesce a raggiungere la posizione
 									if bx and CanBuilderReachPos(bID, bx, by, bz, faction) then
-										if targetUpgradeMexID then
+										if targetUpgradeMexID then	-- a questo punto dai il comando di richiamare l'estrattore per  costruirne uno nuovo T2 sopra
 											Spring.GiveOrderToUnit(bID, CMD.INSERT, {0, CMD.RECLAIM, 0, targetUpgradeMexID}, {"alt"})
 											Spring.GiveOrderToUnit(bID, CMD.INSERT, {1, -uDef.id, 0, mx, my, mz, 1}, {"alt"})
+											-- Registra l'estrattore T1 come in fase di upgrade
+											if not listupgrmetexT1[teamID] then listupgrmetexT1[teamID] = {} end
+											listupgrmetexT1[teamID][targetUpgradeMexID] = {
+												isupgrading = true,
+												builderID   = bID,
+											}			
+											-- Se qualche altro builder lo stava già riparando da prima, fermalo
+											for _, uID in ipairs(teamUnits) do
+												if uID ~= bID then
+													local uCmds = Spring.GetUnitCommands(uID, 1)
+													if uCmds and #uCmds > 0 and uCmds[1].id == CMD.REPAIR and uCmds[1].params and uCmds[1].params[1] == targetUpgradeMexID then
+														Spring.GiveOrderToUnit(uID, CMD.STOP, {}, {})
+													end
+												end
+											end											
 										else
 											Spring.GiveOrderToUnit(bID, -uDef.id, {bx, by, bz, 0}, {})
 										end
@@ -2303,4 +2388,29 @@ local COMMANDER_BEHAVIOURS = {
 		for teamID, _ in pairs(aiTeamIDs) do
 			ProcessAITeam(teamID, n)
 		end
-	end -- fine function
+	end -- fine function game frame
+	
+	function gadget:UnitCreated(unitID, unitDefID, unitTeam)	-- callin unità creata
+	-- gestione degli estrattori per aggiungerli nella tabella "listupgrmetexT1" quando creati
+		local ud = UnitDefs[unitDefID]
+		if ud and MEX_T1_NAMES[ud.name] then
+			if not listupgrmetexT1[unitTeam] then
+				listupgrmetexT1[unitTeam] = {}
+			end
+			listupgrmetexT1[unitTeam][unitID] = {
+				isupgrading = false,
+				builderID   = nil,
+			}
+		end
+	-- fine	gestione degli estrattori	
+	end
+
+	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)	-- callin unità distrutta
+	-- gestione degli estrattori per rimozione dalla tabella "listupgrmetexT1" quando distrutti, ceduti ad altri team o altro che attiva il callin
+		if listupgrmetexT1[unitTeam] and listupgrmetexT1[unitTeam][unitID] then
+			listupgrmetexT1[unitTeam][unitID] = nil
+		end
+	-- fine	gestione degli estrattori		
+		builderTracker[unitID] = nil	-- elimino il costruttore dalla tabella, cosi da pulire la memoria
+	
+	end
