@@ -12,7 +12,7 @@ function widget:GetInfo()
 end
 local NeededFrameworkVersion = 8
 local CanvasX,CanvasY = 1280,734 --resolution in which the widget was made (for 1:1 size)
---1272,734 == 1280,768 windowed
+local UIPresets = VFS.Include("LuaUI/Configs/wmrts_ui_presets.lua")
 
 
 --todo: sy adjustment
@@ -111,61 +111,14 @@ local function RedUIchecks()
 	return true
 end
 
---[[
-local function AutoResizeObjects() --autoresize v2
-	if (LastAutoResizeX==nil) then
-		LastAutoResizeX = CanvasX
-		LastAutoResizeY = CanvasY
-	end
-	local lx,ly = LastAutoResizeX,LastAutoResizeY
-	local vsx,vsy = Screen.vsx,Screen.vsy
-	if ((lx ~= vsx) or (ly ~= vsy)) then
-		local objects = GetWidgetObjects(widget)
-		local scale = vsy/ly
-		local skippedobjects = {}
-		for i=1,#objects do
-			local o = objects[i]
-			local adjust = 0
-			if ((o.movableslaves) and (#o.movableslaves > 0)) then
-				adjust = (o.px*scale+o.sx*scale)-vsx
-				if (((o.px+o.sx)-lx) == 0) then
-					o._moveduetoresize = true
-				end
-			end
-			if (o.px) then o.px = o.px * scale end
-			if (o.py) then o.py = o.py * scale end
-			if (o.sx) then o.sx = o.sx * scale end
-			if (o.sy) then o.sy = o.sy * scale end
-			if (o.fontsize) then o.fontsize = o.fontsize * scale end
-			if (adjust > 0) then
-				o._moveduetoresize = true
-				o.px = o.px - adjust
-				for j=1,#o.movableslaves do
-					local s = o.movableslaves[j]
-					s.px = s.px - adjust/scale
-				end
-			elseif ((adjust < 0) and o._moveduetoresize) then
-				o._moveduetoresize = nil
-				o.px = o.px - adjust
-				for j=1,#o.movableslaves do
-					local s = o.movableslaves[j]
-					s.px = s.px - adjust/scale
-				end
-			end
-		end
-		LastAutoResizeX,LastAutoResizeY = vsx,vsy
-	end
-end
-]]--
-
-local function AutoResizeObjects()
+local function AutoResizeObjects(force)
 	if (LastAutoResizeX==nil) then
 		LastAutoResizeX = CanvasX
 		LastAutoResizeY = CanvasY
 	end
 	local vsx,vsy = Screen.vsx,Screen.vsy
 	
-	if ((LastAutoResizeX ~= vsx) or (LastAutoResizeY ~= vsy)) then
+	if (force or (LastAutoResizeX ~= vsx) or (LastAutoResizeY ~= vsy)) then
 		local objects = GetWidgetObjects(widget)
 
 		local isSlave = {}
@@ -200,6 +153,34 @@ local function AutoResizeObjects()
 			end
 		end
 		LastAutoResizeX,LastAutoResizeY = vsx,vsy
+	end
+end
+
+
+local function SyncConfigFromPreset(sizeName)
+	local p = (UIPresets[sizeName] or UIPresets.standard).tooltip
+	local c = Config.tooltip
+	c.sx, c.sy = p.sx, p.sy
+	c.ancora_x, c.ancora_y = p.ancora_x, p.ancora_y
+	c.fontsize, c.margin = p.fontsize, p.margin
+	c.background_texture = p.texture
+end
+
+local function ApplySizePreset(sizeName)
+	SyncConfigFromPreset(sizeName)
+	if tooltip then
+		local r = Config.tooltip
+		local bg = tooltip.background
+		bg.sx, bg.sy = r.sx, r.sy
+		bg.texture = r.background_texture
+		bg.ancora_x, bg.ancora_y = r.ancora_x, r.ancora_y
+		tooltip.text.px = bg.px + r.margin
+		tooltip.text.py = bg.py + (r.margin / 1.5)
+		tooltip.text.fontsize = r.fontsize
+		tooltip.unitcounter.py = bg.py + (r.margin / 2)
+		tooltip.unitcounter.fontsize = r.fontsize / 1.3
+		tooltip.margin = r.margin
+		AutoResizeObjects(true)
 	end
 end
 
@@ -329,12 +310,12 @@ function widget:Initialize()
 	widgetHandler:EnableWidget("Red_Drawing")
 	PassedStartupCheck = RedUIchecks()
 	if (not PassedStartupCheck) then return end
-	
+	SyncConfigFromPreset(Spring.GetConfigString("WMRTS_UISize", "standard"))
 	tooltip = createtooltip(Config.tooltip)
 		
 	Spring.SetDrawSelectionInfo(false) --disables springs default display of selected units count
 	Spring.SendCommands("tooltip 0")
-	AutoResizeObjects()
+	AutoResizeObjects(true)
 	
 
 end
@@ -385,6 +366,10 @@ function widget:SetConfigData(data) --load config
 end
 
 function widget:TextCommand(command)
+	local size = command:match("^wmrts_uisize%s+(%S+)$")
+	if size and UIPresets[size] and PassedStartupCheck then
+		ApplySizePreset(size)
+	end
 	if (string.find(command, "unitcount") == 1  and  string.len(command) == 11) then 
 		Config.tooltip.unitCounterEnabled = not Config.tooltip.unitCounterEnabled
 		if Config.tooltip.unitCounterEnabled then

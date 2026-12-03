@@ -15,7 +15,7 @@ end
 -- 01/07/2026 -- rev1 Aggiungo la barra del livrium SE la fazione del giocatore è EUF o AND
 
 local barTexture = LUAUI_DIRNAME.."Images/resbar.dds"
-
+local UIPresets = VFS.Include("LuaUI/Configs/wmrts_ui_presets.lua")
 local NeededFrameworkVersion = 8
 local CanvasX,CanvasY = 1280,734 --resolution in which the widget was made (for 1:1 size)
 --1272,734 == 1280,768 windowed
@@ -221,14 +221,14 @@ local function AutoResizeObjects() --autoresize v2
 end
 ]]--
 
-local function AutoResizeObjects()
+local function AutoResizeObjects(force)
 	if (LastAutoResizeX==nil) then
 		LastAutoResizeX = CanvasX
 		LastAutoResizeY = CanvasY
 	end
 	local vsx,vsy = Screen.vsx,Screen.vsy
 	
-	if ((LastAutoResizeX ~= vsx) or (LastAutoResizeY ~= vsy)) then
+	if (force or (LastAutoResizeX ~= vsx) or (LastAutoResizeY ~= vsy)) then
 		local objects = GetWidgetObjects(widget)
 
 		-- 1. Identifica gli slave
@@ -287,12 +287,7 @@ local function short(n,f)
 end
 
 local function createbar(r)
--- rimuovo riquadro interno
---	local background2 = {"rectanglerounded",
---		px=r.px+r.padding,py=r.py+r.padding,
---		sx=r.sx-r.padding-r.padding,sy=r.sy-r.padding-r.padding,
---		color=r.color2,
---	}
+
 	local background = {"rectangle",
 		px=r.px,py=r.py,
 		sx=r.sx,sy=r.sy,
@@ -308,11 +303,6 @@ local function createbar(r)
 		--overridecursor = true,
 		overrideclick = {1},
 		onupdate=function(self)
--- rimosso rettangolo iterno
---			background2.px = self.px + self.padding
---			background2.py = self.py + self.padding
---			background2.sx = self.sx - self.padding - self.padding
---			background2.sy = self.sy - self.padding - self.padding
 		end,
 	}
 
@@ -346,19 +336,15 @@ local function createbar(r)
 	}
 
 ----- test inserisco l'icona energia 
-	local icona = 	{"rectangle",
-	--[[	px=r.px-5,py=r.py+4,
-		sx=r.sx-240,sy=r.sy-8,
-	]]--
-		px = math.floor(r.px - 5 + 0.5),
-		py = math.floor(r.py + 3 + 0.5),
-		sx = math.floor(r.sx - 240 + 0.5),
-		sy = math.floor(r.sy - 8 + 0.5),	
-
+local icona = {"rectangle",
+		px = math.floor(r.px + (r.icon_ox or -5) + 0.5),
+		py = math.floor(r.py + (r.icon_oy or 3) + 0.5),
+		sx = r.icon_sx or 20,
+		sy = r.icon_sy or 21,
 		color={0,0,0,0},
 		border={0,0,0,0},
-		texture = r.cicona, 
-		texturecolor = {1,1,1,1},	
+		texture = r.cicona,
+		texturecolor = {1,1,1,1},
 	}
 
 	local barborder = Copy(barbackground)
@@ -451,7 +437,7 @@ local function createbar(r)
 		["expense"] = expense,
 		["current"] = current,
 		["storage"] = storage,
-		["cicona"] = cicona,
+		["icona"] = icona,
 	
 		margin = r.margin
 	}
@@ -526,12 +512,92 @@ local function updatebar(b,res)
 	b.shareindicator.px = barbackpx+r[6]*barbacksx-b.shareindicator.sx/2
 end
 
+local function SyncConfigFromPreset(sizeName)
+	local p = (UIPresets[sizeName] or UIPresets.standard).resourcebars
+	local map = {
+		{cfg = Config.metal,   y = p.metal_y,   tex = p.metal_texture},
+		{cfg = Config.energy,  y = p.energy_y,  tex = p.energy_texture},
+		{cfg = Config.livrium, y = p.livrium_y, tex = p.livrium_texture},
+	}
+	for _, item in ipairs(map) do
+		local c = item.cfg
+		c.sx, c.sy = p.sx, p.sy
+		c.ancora_x = p.ancora_x
+		c.ancora_y = item.y
+		c.barsy = p.barsy
+		c.fontsize = p.fontsize
+		c.margin = p.margin
+		c.icon_sx, c.icon_sy = p.icon_sx, p.icon_sy
+		c.icon_ox, c.icon_oy = p.icon_ox, p.icon_oy
+		c.background_texture = item.tex
+	end
+end
+
+local function ResizeBar(b, r)
+	local bg = b.background
+	bg.sx, bg.sy = r.sx, r.sy
+	bg.texture = r.background_texture
+	bg.ancora_x, bg.ancora_y = r.ancora_x, r.ancora_y
+
+	-- Misura larghezza massima del testo income come fa createbar
+	local oldCap = b.income.caption
+	b.income.caption = "+99999.9m"
+	b.income.fontsize = r.fontsize
+	local maxIncomeW = b.income.getwidth()
+	b.income.caption = oldCap
+	b.income.fontsize = r.fontsize * 0.93
+	b.income.py = bg.py + r.margin
+
+	b.barbackground.px = bg.px + maxIncomeW - r.margin
+	b.barbackground.py = b.income.py
+	b.barbackground.sx = bg.sx - maxIncomeW
+	b.barbackground.sy = r.barsy
+
+	b.barborder.px, b.barborder.py = b.barbackground.px, b.barbackground.py
+	b.barborder.sx, b.barborder.sy = b.barbackground.sx, b.barbackground.sy
+	b.bar.px, b.bar.py, b.bar.sy = b.barbackground.px, b.barbackground.py, b.barbackground.sy
+
+	b.shareindicator.py = b.barbackground.py - 2
+	b.shareindicator.sx = b.barbackground.sy
+	b.shareindicator.sy = b.barbackground.sy + 4
+
+	local pullY = b.barbackground.py + b.barbackground.sy + r.margin
+	if (b.barbackground.sy + r.margin) < r.fontsize then
+		pullY = b.barbackground.py + r.fontsize
+	end
+	b.pull.py, b.expense.py, b.current.py, b.storage.py = pullY, pullY, pullY, pullY
+	b.expense.px = b.barbackground.px
+
+	b.pull.fontsize = r.fontsize * 0.93
+	b.expense.fontsize = r.fontsize
+	b.current.fontsize = r.fontsize
+	b.storage.fontsize = r.fontsize * 0.88
+
+	b.icona.px = math.floor(bg.px + r.icon_ox + 0.5)
+	b.icona.py = math.floor(bg.py + r.icon_oy + 0.5)
+	b.icona.sx, b.icona.sy = r.icon_sx, r.icon_sy
+	b.margin = r.margin
+end
+
+local function ApplySizePreset(sizeName)
+	SyncConfigFromPreset(sizeName)
+	if metal and energy then
+		ResizeBar(metal, Config.metal)
+		ResizeBar(energy, Config.energy)
+		if livrium then ResizeBar(livrium, Config.livrium) end
+		AutoResizeObjects(true)
+		updatebar(energy, "energy")
+		updatebar(metal, "metal")
+		if livrium then updatebar_livrium(livrium) end
+	end
+end
+
 function widget:Initialize()
 	widgetHandler:EnableWidget("Red_UI_Framework")
 	widgetHandler:EnableWidget("Red_Drawing")
 	PassedStartupCheck = RedUIchecks()
 	if (not PassedStartupCheck) then return end
-	
+	SyncConfigFromPreset(Spring.GetConfigString("WMRTS_UISize", "standard"))
 	metal = createbar(Config.metal)				-- creo barra metallo
 	energy = createbar(Config.energy)			-- creo barra energia
 	-- logica per verificare fazione ed, eventualmente, creare la barra di livrium 
@@ -557,7 +623,7 @@ function widget:Initialize()
 	}
 	-- aggiungere livrium?? per ora non faccio in modo che sia condivisibile
 	Spring.SendCommands("resbar 0")
-	AutoResizeObjects()
+	AutoResizeObjects(true)
 end
 
 function widget:Shutdown()
@@ -603,5 +669,12 @@ function widget:SetConfigData(data) --load config
 		Config.metal.py = data.Config.metal.py
 		Config.energy.px = data.Config.energy.px
 		Config.energy.py = data.Config.energy.py
+	end
+end
+
+function widget:TextCommand(command)
+	local size = command:match("^wmrts_uisize%s+(%S+)$")
+	if size and UIPresets[size] and PassedStartupCheck then
+		ApplySizePreset(size)
 	end
 end
