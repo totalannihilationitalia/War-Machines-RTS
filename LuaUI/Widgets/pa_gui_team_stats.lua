@@ -16,7 +16,7 @@ end
 
 local bgcorner	= ":n:"..LUAUI_DIRNAME.."Images/bgcorner.png"
 local image_button = ":n:"..LUAUI_DIRNAME.."Images/menu/menu_button_relax.png"
-
+local fixedPanelWidth = 900 -- definisco la larghezza fissa X in pixel desiderata
 local fontSize = 12
 local update = 30 -- in frames
 local replaceEndStats = false
@@ -395,52 +395,21 @@ function widget:GetConfigData(data)
 	}
 end
 
---[[ ----------------------------------------------------------------------
-function forceWithinScreen()
-	if guiData.smallBox.relSizes.x.min < 0 then
-		guiData.smallBox.relSizes.x.min = 0
-		guiData.smallBox.relSizes.x.max = guiData.smallBox.relSizes.x.length
-	end
-	if guiData.smallBox.relSizes.y.min < 0 then
-		guiData.smallBox.relSizes.y.min = 0
-		guiData.smallBox.relSizes.y.max = guiData.smallBox.relSizes.y.length
-	end
-	if guiData.smallBox.relSizes.x.max > 1 then
-		guiData.smallBox.relSizes.x.max = 1
-		guiData.smallBox.relSizes.x.min = 1 - guiData.smallBox.relSizes.x.length
-	end
-	if guiData.smallBox.relSizes.y.max > 1 then
-		guiData.smallBox.relSizes.y.max = 1
-		guiData.smallBox.relSizes.y.min = 1 - guiData.smallBox.relSizes.y.length
-	end
-end
-]]--
-
 function calcAbsSizes()
-	--forceWithinScreen()
+	local vsx, vsy = gl.GetViewSizes()
+
+	-- Evita che su risoluzioni molto piccole la tabella esca dallo schermo
+	local width = math.min(fixedPanelWidth, vsx - 20)
 	
-	local vsx,vsy = gl.GetViewSizes()
---[[-------------------------------------------------------------------------------------------------------------------------
-	guiData.smallBox.absSizes = {
--- dimensioni dell'icona del minimenu 
-		x = { 			
-			min = (vsx -108),
-			max = (vsx -68),
-			length = (guiData.smallBox.relSizes.x.length * vsx),
-		},
-		y = {
-			min = (vsy - 45),
-			max = (vsy - 5),
-			length = (guiData.smallBox.relSizes.y.length * vsy),
-		}
-	}
-	]]--
--- dimensioni della tabella	
+	-- Centra la tabella orizzontalmente (oppure imposta xMin fisso, es: local xMin = 50)
+	local xMin = math.floor((vsx - width) / 2)
+	local xMax = xMin + width
+
 	guiData.mainPanel.absSizes = {
 		x = {
-			min = (guiData.mainPanel.relSizes.x.min * vsx),
-			max = (guiData.mainPanel.relSizes.x.max * vsx),
-			length = (guiData.mainPanel.relSizes.x.length * vsx),
+			min = xMin,
+			max = xMax,
+			length = width, -- Deve sempre coincidere con (max - min)
 		},
 		y = {
 			min = (guiData.mainPanel.relSizes.y.min * vsy),
