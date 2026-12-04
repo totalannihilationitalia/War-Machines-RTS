@@ -1,1109 +1,634 @@
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
---
---  file:    WMRTS_visuals.lua
---  brief:   War Machines RTS options mainmenu
---  author:  Dario Molinaroli ( Molixx81 )
---
---  Copyright (C) 2025.
---  Licensed under the terms of the GNU GPL, v2 or later.
---
---------------------------------------------------------------------------------
---------------------------------------------------------------------------------
-
 function widget:GetInfo()
   return {
     name      = "WMRTS_visuals",
     desc      = "WMRTS visuals options",
     author    = "molixx81",
-    date      = "31 Marzo, 2025",
+    date      = "2025",
     license   = "GNU GPL, v2 or later",
     layer     = 0,
-    enabled   = true 
+    enabled   = true
+  }
+end
+-- rev 0 by molix -- 31/03/2025 -- designing WMRTS visuals menu
+-- rev 1 by molix -- 04/12/2026 -- rifaccio il codice con l' AI per rendere meno macchinoso il codice.
+--------------------------------------------------------------------------------
+-- VARIABILI MENU E GRAFICA 
+--------------------------------------------------------------------------------
+local vsx, vsy = widgetHandler:GetViewSizes()
+local visualsmenu_attivo = false
+
+local larghezza_mainmenu = 700
+local altezza_mainmenu   = 276
+local Pos_x_mainmenu     = 0
+local Pos_y_mainmenu     = 0
+
+local margine_sx_scritte    = 80
+local distanzax_icone_testi = -6
+local distanzay_icone_testi = 2
+local larghezza_icona       = 20
+local altezza_icona         = 20
+local interpazio_icone      = larghezza_icona + 4
+local altezza_selettore     = 24
+local righe_per_colonna     = 8
+local opzioni_per_pagina    = righe_per_colonna * 2 -- 16
+
+local pagina_corrente = 1
+local hovered_rect    = nil -- per disegnare il selettore opzioni
+local hovered_btn     = nil -- per disegnare il selettore pulsanti in basso
+local active_slider   = nil -- opzione slider attualmente trascinata col mouse
+
+-- Immagini
+local backgroundmainmenu = "LuaUI/Images/menu/mainmenu/graph_menu_bkgnd.png"
+local selettore          = "LuaUI/Images/menu/mainmenu/menu_options_selection.png"
+local selettore_button   = "LuaUI/Images/menu/mainmenu/main_menu_buttonselection.png"
+local icona_on           = "LuaUI/Images/menu/mainmenu/graphics_on.png"
+local icona_off          = "LuaUI/Images/menu/mainmenu/graphics_off.png"
+local icona_prec         = "LuaUI/Images/menu/mainmenu/graphics_prec.png"
+local icona_succ         = "LuaUI/Images/menu/mainmenu/graphics_succ.png"
+local icona_visualsmenu  = "LuaUI/Images/menu/mainmenu/menu_visual_icon.png"
+local button_back        = "LuaUI/Images/menu/mainmenu/menu_back.png"
+local button_close       = "LuaUI/Images/menu/mainmenu/menu_close.png"
+
+local font_intestazione = gl.LoadFont("FreeSansBold.otf", 14, 1.9, 40)
+local font_generale     = gl.LoadFont("FreeSansBold.otf", 12, 1.9, 40)
+
+--------------------------------------------------------------------------------
+-- DEFINIZIONE OPZIONI A TABELLA 
+--------------------------------------------------------------------------------
+-- Campi disponibili per ogni opzione:
+--   tipo      = "toggle" | "select" | "slider"
+--   label     = "Testo mostrato"
+--   tooltip   = "Descrizione al passaggio del mouse"
+--   config    = "ChiaveSpringConfig" (opzionale, salva/carica in Springsettings)
+--   default   = valore di default
+--   isFloat   = true (solo se vuoi usare GetConfigFloat/SetConfigFloat negli slider)
+--   options   = {"Off", "Basso", "Alto"} (per "select" con etichette da indice 0)
+--   min, max, step = numeri (per "select" numerico o "slider")
+--   widget    = "NomeWidget" (attiva/disattiva widget automaticamente)
+--   cmd       = "ComandoSpring" (esegue "ComandoSpring <valore>")
+--   onChange  = function(val) ... end (azione personalizzata)
+
+local pagine = {
+  -- ==================== PAGINA 1 ====================
+  {
+    {
+      tipo = "toggle",
+      label = "Show initial spawn position",
+      tooltip = "Mostra i punti di spawn iniziali sulla mappa",
+      config = "optvisual_howspawnpos", default = 1,
+      widget = "Start Point Adder",
+    },
+    {
+      tipo = "toggle",
+      label = "Show units rank",
+      tooltip = "Mostra le icone di grado sulle unità veterane",
+      config = "optvisual_ShowUnitRank", default = 1,
+      widget = "Rank Icons",
+    },
+    {
+      tipo = "toggle",
+      label = "Show ETA bars",
+      tooltip = "Mostra il tempo stimato di completamento costruzione",
+      config = "optvisual_BuildETA", default = 1,
+      widget = "BuildETA",
+    },
+    {
+      tipo = "toggle",
+      label = "Camera shake during explosions",
+      tooltip = "Vibrazione della camera durante le esplosioni",
+      config = "optvisual_CameraShake", default = 1,
+      widget = "CameraShake",
+    },
+    {
+      tipo = "toggle",
+      label = "Multiplayer: Teammates selected units",
+      tooltip = "Mostra le unità selezionate dagli alleati",
+      config = "optvisual_teammateselunits", default = 1,
+      widget = "Ally Selected Units",
+    },
+    {
+      tipo = "toggle",
+      label = "Edge camera move (require restart)",
+      tooltip = "Sposta la camera ai bordi in modalità finestra",
+      config = "WindowedEdgeMove", default = 1,
+      cmd = "WindowedEdgeMove",
+    },
+    {
+      tipo = "select",
+      label = "Commander name tag",
+      tooltip = "Dimensione nome sopra il Comandante",
+      config = "optvisual_comnametag", default = 2,
+      options = { [0] = "OFF", [1] = "Small", [2] = "Big" },
+      onChange = function(val)
+        -- Qui metti il comando reale per il tuo widget del nametag!
+      end,
+    },
+    {
+      tipo = "select",
+      label = "Camera mode",
+      tooltip = "Cambia la modalità della telecamera (0-5)",
+      config = "CamMode", default = 3,
+      min = 0, max = 5,
+      onChange = function(val)
+        Spring.SendCommands("CamMode" .. val)
+      end,
+    },
+
+    -- --- COLONNA DESTRA PAGINA 1 (voci 9..16) ---
+    {
+      tipo = "toggle",
+      label = "Show game speed",
+      tooltip = "Mostra la velocità di gioco nell'interfaccia",
+      config = "ShowSpeed", default = 0,
+      cmd = "ShowSpeed",
+    },
+    {
+      tipo = "toggle",
+      label = "Show units health",
+      tooltip = "Mostra le barre della salute delle unità",
+      config = "optvisual_HealthBars", default = 1,
+      widget = "HealthBars",
+    },
+    {
+      tipo = "toggle",
+      label = "Show units aura",
+      tooltip = "Mostra l'aura/cerchio di selezione sotto le unità",
+      config = "optvisual_Spotter", default = 1,
+      widget = "Spotter",
+    },
+    {
+      tipo = "toggle",
+      label = "Show vertical lines",
+      tooltip = "Linee verticali sui punti radar per le unità aeree",
+      config = "optvisual_verticalline", default = 1,
+      widget = "Vertical Line on Radar Dots",
+    },
+    {
+      tipo = "toggle",
+      label = "Show ingame alerts",
+      tooltip = "Abilita gli avvisi in partita",
+      config = "optvisual_showingamealert", default = 0,
+      widget = "alert",
+    },
+    {
+      tipo = "toggle",
+      label = "Show DPS",
+      tooltip = "Mostra i danni al secondo",
+      config = "optvisual_DisplayDPS", default = 0,
+      widget = "Display DPS",
+    },
+    {
+      tipo = "slider",
+      label = "Esempio Slider",
+      tooltip = "Regola un valore numerico trascinando la barra",
+      config = "optvisual_example_slider", default = 50,
+      min = 0, max = 100, step = 5,
+      onChange = function(val)
+        -- applica il valore dello slider
+      end,
+    },
+    {
+      tipo = "select",
+      label = "Teammates cursor",
+      tooltip = "Visualizzazione cursori degli alleati",
+      config = "optvisual_allycur", default = 1,
+      options = { [0] = "Off", [1] = "Show", [2] = "With Name" },
+      onChange = function(val)
+        if val == 0 then
+          Spring.SendCommands("luaui disablewidget AllyCursors")
+        else
+          Spring.SendCommands("luaui enablewidget AllyCursors")
+        end
+      end,
+    },
+  },
+
+  -- ==================== PAGINA 2 ====================
+  {
+    {
+      tipo = "toggle",
+      label = "Extra option 1 (Pagina 2)",
+      tooltip = "Descrizione opzione extra 1",
+      config = "optvisual_extra1", default = 0,
+    },
+    -- aggiungi qui altre voci fino a 16 per pagina 2...
+  },
+}
+
+--------------------------------------------------------------------------------
+-- PULSANTI IN BASSO (Back, Prev Page, Next Page, Close)
+--------------------------------------------------------------------------------
+local larghezza_btn = 76
+local altezza_btn   = 25
+local pulsanti_basso = {
+  {
+    id = "back", text = "MAIN MENU", rx = 11, ry = -10, w = 76, h = 25, tex = button_back,
+    onClick = function()
+      Spring.SendCommands("open_WMRTS_menu")
+      Spring.SendCommands("close_WMRTS_visuals")
+    end
+  },
+  {
+    id = "prev_page", text = "< PREV", rx = 220, ry = -10, w = 76, h = 25, tex = button_back,
+    visible = function() return #pagine > 1 end,
+    onClick = function()
+      if pagina_corrente > 1 then pagina_corrente = pagina_corrente - 1 end
+    end
+  },
+  {
+    id = "next_page", text = "NEXT >", rx = 404, ry = -10, w = 76, h = 25, tex = button_close,
+    visible = function() return #pagine > 1 end,
+    onClick = function()
+      if pagina_corrente < #pagine then pagina_corrente = pagina_corrente + 1 end
+    end
+  },
+  {
+    id = "close", text = "CLOSE", rx = 611, ry = -10, w = 76, h = 25, tex = button_close,
+    onClick = function()
+      Spring.SendCommands("close_WMRTS_minimenu")
+      Spring.SendCommands("close_WMRTS_visuals")
+    end
+  },
+}
+
+--------------------------------------------------------------------------------
+-- LOGICA DI CARICAMENTO, APPLICAZIONE E GEOMETRIA UNICA
+--------------------------------------------------------------------------------
+local function LoadAllOptions()
+  for _, pagina in ipairs(pagine) do
+    for _, opt in ipairs(pagina) do
+      if opt.config then
+        if opt.isFloat then
+          opt.value = Spring.GetConfigFloat(opt.config, opt.default or 0)
+        else
+          opt.value = Spring.GetConfigInt(opt.config, opt.default or 0)
+        end
+      else
+        opt.value = opt.default or 0
+      end
+    end
+  end
+end
+
+local function ApplyOption(opt, newVal)
+  opt.value = newVal
+  if opt.config then
+    if opt.isFloat then
+      Spring.SetConfigFloat(opt.config, newVal)
+    else
+      Spring.SetConfigInt(opt.config, newVal)
+    end
+  end
+  if opt.widget then
+    if newVal == 0 then
+      Spring.SendCommands("luaui disablewidget " .. opt.widget)
+    else
+      Spring.SendCommands("luaui enablewidget " .. opt.widget)
+    end
+  end
+  if opt.cmd then
+    Spring.SendCommands(opt.cmd .. " " .. tostring(newVal))
+  end
+  if opt.onChange then
+    opt.onChange(newVal)
+  end
+end
+
+-- Calcola tutte le coordinate di un'opzione dato il suo indice (1..16) nella pagina
+local function GetOptionLayout(idx)
+  local col = (idx <= righe_per_colonna) and 0 or 1
+  local row = ((idx - 1) % righe_per_colonna) + 1 -- 1 in alto, 8 in basso
+
+  local colX = Pos_x_mainmenu + col * (larghezza_mainmenu / 2)
+  local relY = 200 - (row - 1) * 25 -- da 200 (riga8) fino a 25 (riga1)
+  local baseY = Pos_y_mainmenu + relY
+
+  local icon1_x1 = colX + margine_sx_scritte - larghezza_icona * 2 - distanzax_icone_testi - interpazio_icone
+  local icon1_x2 = icon1_x1 + larghezza_icona
+  local icon2_x1 = colX + margine_sx_scritte - larghezza_icona * 2 - distanzax_icone_testi
+  local icon2_x2 = icon2_x1 + larghezza_icona
+  local icon_y1  = baseY - distanzay_icone_testi
+  local icon_y2  = icon_y1 + altezza_icona
+
+  return {
+    colX     = colX,
+    textX    = colX + margine_sx_scritte,
+    textY    = baseY,
+    selX     = icon1_x1 - 20,
+    selY     = icon_y1 - 2,
+    icon1    = { x1 = icon1_x1, y1 = icon_y1, x2 = icon1_x2, y2 = icon_y2 },
+    icon2    = { x1 = icon2_x1, y1 = icon_y1, x2 = icon2_x2, y2 = icon_y2 },
+    -- Barra slider posizionata a destra nella colonna (puoi regolarla facilmente)
+    slider   = { x1 = colX + 225, y1 = icon_y1 + 4, x2 = colX + 335, y2 = icon_y2 - 4 },
   }
 end
 
---------------------------------------------------------------------------------
---[[
-to do list 
--- niente al momento
-]]--
---------------------------------------------------------------------------------
--- rev 0 by molix -- 31/03/2025 -- designing WMRTS visuals menu
-
-
--- definizione dei comandi
-local Echo 								= Spring.Echo 
--- definizione variabili di posizione e lunghezza menu e icone
-local visualsmenu_attivo				= false 							-- Indica se questo menu è attivo o meno
-local vsx, vsy 						  	= widgetHandler:GetViewSizes()
-local larghezza_mainmenu				= 700 								-- doppia rispetto a mainmenu
-local altezza_mainmenu					= 276								-- + 2 opzioni (da 25 l'una), rispetto a mainmenu ATTENZIONE!!!! utilizzare solo numeri pari per divisioni /2!!! altrimenti le immagini potrebbero diventare sgranate!
-local Pos_x_mainmenu					= 20  								-- NON EDITARE posizione in basso a sinistra del menu (valore gestito poi autonomamente dallo script)
-local Pos_y_mainmenu					= 20  								-- NON EDITARE posizione in basso a sinistra del menu (valore gestito poi autonomamente dallo script)
-local margine_sx_scritte				= 80  								-- margine sinistro da cui partono le scritte del menu
-local margine_inferiore					= 25    							-- margine inferiore da cui parte la prima riga delle opzioni
-local distanzax_icone_testi				= -6  								-- distanza x tra le icone (caselle di selezione on/off) ed il testo della medesima opzione
-local distanzay_icone_testi				= 2   								-- distanza x tra le icone (caselle di selezione on/off) ed il testo della medesima opzione
-local larghezza_icona_opzioni			= 20  								-- larghezza icona opzioni
-local interpazio_icone					= larghezza_icona_opzioni + 4		-- distanza x tra due icone consecutive (ad esempio per le opzioni che necessitano di una regolazione + e -)
-local altezza_icona_opzioni				= 20  								-- altezza icona opzioni
-local offsety_selettore					= -4								-- offset y selettore rispetto al testo selezionato
-local altezza_selettore					= 24  								-- altezza del selettore
-local selettore_visibile				= false 							-- visibile o no quando si passa sopra l'opzione (a casella singola) o sopra il pulsante + o - nel caso della casella doppia
-local posy_selettore					= 0									-- posizione Y del selettore delle opzioni (verrà calcolato successivamente)
-local posx_selettore					= 0									-- posizione x del selettore delle opzioni (verrà calcolato successivamente)
-local mousex, mousey				   										-- posizione x e y del mouse, usata per rilevare la sua posizione e far apparire il selettore
-local posy_riga1						= 25    							-- posizione y della prima riga di opzioni (dal fondo del background) di opzioni
-local posy_riga2						= 50    							-- posizione y della seconda riga di opzioni (dal fondo del background) di opzioni
-local posy_riga3						= 75    							-- posizione y della terza riga di opzioni (dal fondo del background) di opzioni 
-local posy_riga4						= 100   							-- posizione y della quarta riga di opzioni (dal fondo del background) di opzioni 
-local posy_riga5						= 125    							-- posizione y della quinta riga di opzioni (dal fondo del background) di opzioni 
-local posy_riga6						= 150    							-- posizione y della sesta riga di opzioni (dal fondo del background) di opzioni 
-local posy_riga7						= 175    							-- posizione y della settima riga di opzioni (dal fondo del background) di opzioni 
-local posy_riga8						= 200    							-- posizione y dell' ottava riga di opzioni (dal fondo del background) di opzioni 
-local posy_riga9						= 225    							-- posizione y dell' ottava riga di opzioni (dal fondo del background) di opzioni 
--- definizione valori delle opzioni
-local valore_showunitrank  		
-local valore_unitshealt			
-local valore_showeta					
-local valore_showunitsaura			
-local valore_camerashake					
-local valore_verticalline			
-local valore_teammateselunits		
-local valore_showingamealert
-local valore_gamespeed				
-local valore_comnametag				
-local valore_showenvironmental		-- ########################################### eliminare / opzione avanzata
-local valore_cameramode			
-local valore_allycur				-- ########################################### sistemare il widget
-local valore_showdps				
-local valore_showspawnpos				
--- icona principale del menu
-local larghezza_icona_visualsmenu		= 40
-local altezza_icona_visualsmenu			= 40
-local margine_sx_icona_visualsmenu		= 20  	-- distanza dal margine sinistro del background e l'icona del menu
-local margine_su_icona_visualsmenu		= -30 	-- distanza di quanto sborda l'immagine dal bordo superiore del background
--- pulsanti back / close
-local larghezza_menu_buttons 			= 76  		-- like back button, close button
-local altezza_menu_buttons 				= 25  		-- like back button, close button
-local distance_x_menu_button 			= 250 		-- distanza tra i due pulsanti 
-local posx_menu_button = 11					  		-- position x of first menu button (from 0 ,0 of main menu)
-local posy_menu_button = -10				 		-- position y of first menu button (from 0 ,0 of main menu)
-local selettore_buttons_visibile 		= false		-- visibile o no
-local posx_selettore_buttons 		= 100					-- posizione x del selettore dei pulsanti close, back ecc
-local posy_selettore_buttons 		= 100			-- posizione y del selettore dei pulsanti close, back ecc
--- definizioni immagini bottoni e background
-local backgroundmainmenu 			= "LuaUI/Images/menu/mainmenu/graph_menu_bkgnd.png"
-local selettore 					= "LuaUI/Images/menu/mainmenu/menu_options_selection.png"
-local selettore_button 				= "LuaUI/Images/menu/mainmenu/main_menu_buttonselection.png"
-local icona_on 						= "LuaUI/Images/menu/mainmenu/graphics_on.png"
-local icona_off 					= "LuaUI/Images/menu/mainmenu/graphics_off.png"
-local icona_prec 					= "LuaUI/Images/menu/mainmenu/graphics_prec.png"
-local icona_succ					= "LuaUI/Images/menu/mainmenu/graphics_succ.png"
-local icona_visualsmenu				= "LuaUI/Images/menu/mainmenu/menu_visual_icon.png"
-local button_back					= "LuaUI/Images/menu/mainmenu/menu_back.png"
-local button_close					= "LuaUI/Images/menu/mainmenu/menu_close.png"
--- impostazione dei fonts
-local font_intestazione				= gl.LoadFont("FreeSansBold.otf",14, 1.9, 40)
-local font_generale					= gl.LoadFont("FreeSansBold.otf",12, 1.9, 40)
-
---------------------------------------
--- AGGIORNAMENTO DELLA GEOMETRIA
---------------------------------------
--- funzione aggiorno la posizione del minimenu button in alto a destra
-local function UpdateGeometry() -- aggiorno geometria
-  Pos_x_mainmenu = vsx/2 - larghezza_mainmenu/2
-  Pos_y_mainmenu = vsy/2 - altezza_mainmenu/2
+local function PointInRect(x, y, r)
+  return x >= r.x1 and x <= r.x2 and y >= r.y1 and y <= r.y2
 end
 
---- funzione rilevamento delle dimensioni della finestra durante il resizing
-function widget:ViewResize(viewSizeX, viewSizeY) -- quando si modifica la dimensione della finestra di spring, prelevane larghezza e altezza e fai partire la funzione "aggiorno geometria"
-  vsx = viewSizeX
-  vsy = viewSizeY
+local function UpdateSliderFromMouse(opt, rSlider, mx)
+  local t = (mx - rSlider.x1) / (rSlider.x2 - rSlider.x1)
+  if t < 0 then t = 0 elseif t > 1 then t = 1 end
+  local minV  = opt.min or 0
+  local maxV  = opt.max or 100
+  local stepV = opt.step or 1
+  local raw   = minV + t * (maxV - minV)
+  local val   = math.floor((raw - minV) / stepV + 0.5) * stepV + minV
+  if val ~= opt.value then
+    ApplyOption(opt, val)
+  end
+end
+
+local function UpdateGeometry()
+  Pos_x_mainmenu = vsx / 2 - larghezza_mainmenu / 2
+  Pos_y_mainmenu = vsy / 2 - altezza_mainmenu / 2
+end
+
+--------------------------------------------------------------------------------
+-- CALLBACK SPRING
+--------------------------------------------------------------------------------
+function widget:Initialize()
+  UpdateGeometry()
+  LoadAllOptions()
+end
+
+function widget:ViewResize(viewSizeX, viewSizeY)
+  vsx, vsy = viewSizeX, viewSizeY
   UpdateGeometry()
 end
 
---------------------------------------
--- GESTIONE DEI COMANDI SPRING RICEVUTI
---------------------------------------	
 function widget:TextCommand(command)
--- apertura e chiusura del menu
-	if command == 'open_WMRTS_visuals' then
-		visualsmenu_attivo = true
-	elseif command == 'close_WMRTS_visuals' then
-		visualsmenu_attivo = false		
-	end
-end
-
---------------------------------------
--- ALLA PRESSIONE DEI TASTI 
---------------------------------------
-function widget:KeyPress(key, mods, isRepeat) 
-	if visualsmenu_attivo and not Spring.IsGUIHidden() then
-		if key == 27 then -- TASTO esc  0x01B
-			visualsmenu_attivo = false 						-- chiudo graphicsmenu
-			Spring.SendCommands("close_WMRTS_minimenu")				-- con ESC esco dal sottomenu graphich e apro mainmenu
-			Spring.SendCommands("close_WMRTS_visuals")			-- spengo il minipulsante menu del minimenu 
-			-- disabilito il guishader
-				if (WG['guishader_api'] ~= nil) then
-				WG['guishader_api'].RemoveRect('WMRTS_Guishader')
-				end	
-			return true
-		end
-
-	end
-	
-return false
-end
-
---------------------------------------
--- FUNZIONE CHECK STATO OPZIONI, viene richiamata in diverse fasi dello script per controllare lo stato delle opzioni 
---------------------------------------
-local function check_options()
--- all'inizio verifico anche il valore delle configurazioni
-  valore_showunitrank = Spring.GetConfigInt("optvisual_ShowUnitRank", 1)			
-  valore_unitshealt = Spring.GetConfigInt("optvisual_HealthBars", 1)		
-  valore_showeta = Spring.GetConfigInt("optvisual_BuildETA", 1)   			
-  valore_showunitsaura = Spring.GetConfigInt("optvisual_Spotter", 1) 		
-  valore_camerashake = Spring.GetConfigInt("optvisual_CameraShake", 1) 		
-  valore_verticalline = Spring.GetConfigInt("optvisual_verticalline", 1)	
-  valore_teammateselunits = Spring.GetConfigInt("optvisual_teammateselunits", 1)	
-  valore_showingamealert = Spring.GetConfigInt("optvisual_showingamealert", 0)			-- ############## widget da implementare
-  valore_WindowedEdgeMove = Spring.GetConfigInt("WindowedEdgeMove", 1) 				
-  valore_gamespeed = Spring.GetConfigInt("ShowSpeed", 0)   			
-  valore_comnametag = Spring.GetConfigInt("optvisual_comnametag", 2) 					-- ##### da implementare // old -> -1:=forceoff, 0:=off, 1:=full, 2:=fast (skip terrain)--################## definire configurazione da widget
-  valore_showenvironmental = Spring.GetConfigInt("optvisual_EnviroActive", 0)			-- ########################################### eliminare / opzione avanzata
-  valore_cameramode = Spring.GetConfigInt("CamMode", 3) 			
-  valore_allycur = Spring.GetConfigInt("optvisual_allycur", 1) 					
-  valore_showdps = Spring.GetConfigInt("optvisual_DisplayDPS", 0)   						-- valori 1 o 0 (default) abilita o disabilita standard VSynk--################## definire configurazione da widget
-  valore_showspawnpos = Spring.GetConfigInt("optvisual_howspawnpos", 1)   			-- valori 1 (default) o 0 abilita o disabilita bordi della mappa--################## definire configurazione da widget
-end
-
---------------------------------------
--- INIZIALIZZO IL MENU 
---------------------------------------
-function widget:Initialize()
--- all'inizio imposto la posizione del mini menu
-	Pos_x_mainmenu = vsx/2 - larghezza_mainmenu/2
-	Pos_y_mainmenu = vsy/2 - altezza_mainmenu/2
--- avvio la funzione check_options()
-	check_options()
- end
-
---------------------------------------
--- SEMPRE
---------------------------------------
-function widget:Update(dt)
-mousex, mousey = Spring.GetMouseState ()  -- verificare se diradare il time di aggiornamento
-	if visualsmenu_attivo and not Spring.IsGUIHidden() then
-			-- Advanced map shading A SINISTRA icona "ON/OFF"			
-			if ((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true
-				selettore_buttons_visibile = false
-			-- Advanced unit shading A DESTRA icona "ON/OFF"			
-			elseif ((mousex >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20				
---				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone
-				selettore_visibile = true			
-				selettore_buttons_visibile = false
-			-- Show grass on maps  A SINISTRA icona "ON/OFF" 
-			elseif ((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true	
-				selettore_buttons_visibile = false				
-			-- Show mapborders  A SINISTRA icona "ON/OFF"
-			elseif((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi+altezza_icona_opzioni)) then			
-				posy_selettore = Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true			
-				selettore_buttons_visibile = false
-			-- hardware cursor A DESTRA  icona "ON/OFF"
-			elseif((mousex >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi+altezza_icona_opzioni	)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20	
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- LUPS effect  A SINISTRA icona "ON/OFF"
-			elseif((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- Bloom shader A DESTRA  icona "ON/OFF"	
-			elseif((mousex >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20	
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- Show ground projectile light  A SINISTRA icona "ON/OFF"
-			elseif((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- X-RAmousey A DESTRA  icona "ON/OFF"
-			elseif((mousex >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20	
-				selettore_visibile = true
-				selettore_buttons_visibile = false
-			-- Fullscreen  A SINISTRA icona "ON/OFF"
-			elseif((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- Blinking units A DESTRA  icona "ON/OFF"
-			elseif((mousex >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20	
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- Vsync A DESTRA  icona "ON/OFF"
-			elseif((mousex >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20	
-				selettore_visibile = true		
-				selettore_buttons_visibile = false
-			-- shadows icona "<-"
-			elseif((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- shadows icona "->"
-			elseif((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi) and (mousey >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni))then
-				posy_selettore = Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- Show environment effects (snow, rain, etc) 	icona "ON/OFF"
-			elseif((mousex >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20	
-				selettore_visibile = true	
-				selettore_buttons_visibile = false			
-			-- Set Antialiasing level  icona "<-"
-			elseif((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- Set Antialiasing level  icona "->"
-			elseif((mousex >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (mousex <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi) and (mousey >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- Water type 	icona "<-"		
-			elseif((mousex >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (mousex <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (mousey >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				posy_selettore = Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20	
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- Water type 	icona "->"		
-			elseif((mousex >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (mousex <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi) and (mousey >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (mousey <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni))then
-				posy_selettore = Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi - 2
-				posx_selettore = Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone-20	
-				selettore_visibile = true	
-				selettore_buttons_visibile = false
-			-- BACK button			
-			elseif((mousex >= Pos_x_mainmenu+posx_menu_button) and (mousex <= Pos_x_mainmenu+posx_menu_button+larghezza_menu_buttons) and (mousey >= Pos_y_mainmenu+posy_menu_button) and (mousey <= Pos_y_mainmenu+posy_menu_button+altezza_menu_buttons))then
-				posx_selettore_buttons = Pos_x_mainmenu+posx_menu_button
-				posy_selettore_buttons = Pos_y_mainmenu+posy_menu_button				
-				selettore_visibile = false	
-				selettore_buttons_visibile = true
-			-- CLOSE button						
-			elseif((mousex >= Pos_x_mainmenu+posx_menu_button+distance_x_menu_button+larghezza_mainmenu/2) and (mousex <= Pos_x_mainmenu+posx_menu_button+distance_x_menu_button+larghezza_menu_buttons+larghezza_mainmenu/2) and (mousey >= Pos_y_mainmenu+posy_menu_button) and (mousey <= Pos_y_mainmenu+posy_menu_button+altezza_menu_buttons))then
-				posx_selettore_buttons = Pos_x_mainmenu+posx_menu_button+distance_x_menu_button+larghezza_mainmenu/2
-				posy_selettore_buttons = Pos_y_mainmenu+posy_menu_button
-				selettore_visibile = false	
-				selettore_buttons_visibile = true				
-			else 
-				selettore_visibile = false
-				selettore_buttons_visibile = false
-			end --if posxy mouse
-	end
-end
-
---------------------------------------
--- MOUSE IS OVER BUTTONS --> fare riferimento a "Elenco opzioni Graphics_visuals.ods" per la disposizione delle opzioni
---------------------------------------
-function widget:IsAbove(x, y) -- se il mouse è sopra, gui non è nascosto e la variabile visualsmenu_attivo è true.....
-	if visualsmenu_attivo and not Spring.IsGUIHidden() then
-			-- Advanced map shading A SINISTRA icona "ON/OFF"
-			return ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Advanced unit shading A DESTRA icona "ON/OFF"			
-			or
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Show grass on maps  A SINISTRA icona "ON/OFF"
-			or 
-			((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Show mapborders  A SINISTRA icona "ON/OFF"
-			or 
-			((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi+altezza_icona_opzioni)) 			
-			-- hardware cursor A DESTRA  icona "ON/OFF"
-			or 
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi+altezza_icona_opzioni	)) 
-			-- LUPS effect  A SINISTRA icona "ON/OFF"
-			or 
-			((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Bloom shader A DESTRA  icona "ON/OFF"	
-			or 
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Show ground projectile light  A SINISTRA icona "ON/OFF"
-			or 
-			((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- X-RAY A DESTRA  icona "ON/OFF"
-			or 
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Fullscreen  A SINISTRA icona "ON/OFF"
-			or 
-			((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Blinking units A DESTRA  icona "ON/OFF"
-			or 
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Vsync A DESTRA  icona "ON/OFF"
-			or 
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- shadows icona "<-"
-			or 
-			((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- shadows icona "->"
-			or 
-			((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi) and (y >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni))
-			-- Show environment effects (snow, rain, etc) 	icona "<-"		
-			or 
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Show environment effects (snow, rain, etc) 	icona "->"		
-			or 
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Set Antialiasing level  icona "<-"
-			or 
-			((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Set Antialiasing level  icona "->"
-			or 
-			((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi) and (y >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni))			
-			-- Water type 	icona "<-"		
-			or 
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)) 
-			-- Water type 	icona "->"		
-			or 
-			((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi) and (y >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni))
-			-- BACK button	
-			or
-			((x >=Pos_x_mainmenu+posx_menu_button) and (x <= Pos_x_mainmenu+posx_menu_button+larghezza_menu_buttons) and (y >= Pos_y_mainmenu+posy_menu_button) and (y <= Pos_y_mainmenu+posy_menu_button+altezza_menu_buttons))
-			-- CLOSE button						
-			or
-			((x >= Pos_x_mainmenu+posx_menu_button+distance_x_menu_button+larghezza_mainmenu/2) and (x <= Pos_x_mainmenu+posx_menu_button+distance_x_menu_button+larghezza_menu_buttons+larghezza_mainmenu/2) and (y >= Pos_y_mainmenu+posy_menu_button) and (y <= Pos_y_mainmenu+posy_menu_button+altezza_menu_buttons))
-	end --is gui hidden
-end
---------------------------------------
--- GESTIONE TOOLTIP ------------------------------------------------------------------------------------------------ IMPLEMENTARE INSERENDO LE SPIEGAZIONI DEI PULSANTI ----------------------------
---------------------------------------
-function widget:GetTooltip(x, y) -- questa condizione è vera quando isAbove è vera, modificare aggiungendo  le condizioni dei quadrati
-if visualsmenu_attivo and not Spring.IsGUIHidden() then
-  if (Spring.GetGameSeconds() < 0.1) then
-    return "Graphics options menu  (only works in game)"
-  else
-    return "Graphics options menu"
+  if command == 'open_WMRTS_visuals' then
+    visualsmenu_attivo = true
+    LoadAllOptions()
+  elseif command == 'close_WMRTS_visuals' then
+    visualsmenu_attivo = false
+    if WG['guishader_api'] then WG['guishader_api'].RemoveRect('WMRTS_Guishader') end
   end
 end
+
+function widget:KeyPress(key)
+  if visualsmenu_attivo and not Spring.IsGUIHidden() and key == 27 then
+    visualsmenu_attivo = false
+    Spring.SendCommands("close_WMRTS_minimenu")
+    Spring.SendCommands("close_WMRTS_visuals")
+    if WG['guishader_api'] then WG['guishader_api'].RemoveRect('WMRTS_Guishader') end
+    return true
+  end
+  return false
 end
---------------------------------------
--- MOUSE PRESS BUTTONS 1 (SX)
---------------------------------------
+
+function widget:Update()
+  if not visualsmenu_attivo or Spring.IsGUIHidden() then return end
+  local mx, my = Spring.GetMouseState()
+  hovered_rect = nil
+  hovered_btn  = nil
+
+  local lista = pagine[pagina_corrente] or {}
+  for i, opt in ipairs(lista) do
+    local L = GetOptionLayout(i)
+    local hit = false
+    if opt.tipo == "toggle" then
+      hit = PointInRect(mx, my, L.icon1)
+    elseif opt.tipo == "select" then
+      hit = PointInRect(mx, my, L.icon1) or PointInRect(mx, my, L.icon2)
+    elseif opt.tipo == "slider" then
+      hit = PointInRect(mx, my, L.slider)
+    end
+    if hit then
+      hovered_rect = { x = L.selX, y = L.selY }
+      return
+    end
+  end
+
+  for _, btn in ipairs(pulsanti_basso) do
+    if not btn.visible or btn.visible() then
+      local r = {
+        x1 = Pos_x_mainmenu + btn.rx, y1 = Pos_y_mainmenu + btn.ry,
+        x2 = Pos_x_mainmenu + btn.rx + btn.w, y2 = Pos_y_mainmenu + btn.ry + btn.h
+      }
+      if PointInRect(mx, my, r) then
+        hovered_btn = { x = r.x1, y = r.y1, w = btn.w, h = btn.h }
+        return
+      end
+    end
+  end
+end
+
+function widget:IsAbove(x, y)
+  if not visualsmenu_attivo or Spring.IsGUIHidden() then return false end
+  -- Se restituisci true su tutto il pannello, eviti anche click accidentali sulla mappa sotto al menu!
+  -- Oppure controlla solo gli elementi interattivi come prima:
+  local lista = pagine[pagina_corrente] or {}
+  for i, opt in ipairs(lista) do
+    local L = GetOptionLayout(i)
+    if opt.tipo == "toggle" and PointInRect(x, y, L.icon1) then return true end
+    if opt.tipo == "select" and (PointInRect(x, y, L.icon1) or PointInRect(x, y, L.icon2)) then return true end
+    if opt.tipo == "slider" and PointInRect(x, y, L.slider) then return true end
+  end
+  for _, btn in ipairs(pulsanti_basso) do
+    if not btn.visible or btn.visible() then
+      local r = {
+        x1 = Pos_x_mainmenu + btn.rx, y1 = Pos_y_mainmenu + btn.ry,
+        x2 = Pos_x_mainmenu + btn.rx + btn.w, y2 = Pos_y_mainmenu + btn.ry + btn.h
+      }
+      if PointInRect(x, y, r) then return true end
+    end
+  end
+  return false
+end
+
+function widget:GetTooltip(x, y)
+  if not visualsmenu_attivo or Spring.IsGUIHidden() then return end
+  local lista = pagine[pagina_corrente] or {}
+  for i, opt in ipairs(lista) do
+    local L = GetOptionLayout(i)
+    local hit = (opt.tipo == "toggle" and PointInRect(x, y, L.icon1))
+             or (opt.tipo == "select" and (PointInRect(x, y, L.icon1) or PointInRect(x, y, L.icon2)))
+             or (opt.tipo == "slider" and PointInRect(x, y, L.slider))
+    if hit and opt.tooltip then
+      return opt.tooltip
+    end
+  end
+  return "Visual options menu"
+end
+
 function widget:MousePress(x, y, button)
-if visualsmenu_attivo and not Spring.IsGUIHidden() then
-  if (Spring.GetGameSeconds() < 0.1) then
-    return false
+  if not visualsmenu_attivo or Spring.IsGUIHidden() or button ~= 1 then return false end
+  if Spring.GetGameSeconds() < 0.1 then return false end
+
+  local lista = pagine[pagina_corrente] or {}
+  for i, opt in ipairs(lista) do
+    local L = GetOptionLayout(i)
+
+    if opt.tipo == "toggle" and PointInRect(x, y, L.icon1) then
+      ApplyOption(opt, (opt.value == 1) and 0 or 1)
+      return true
+
+    elseif opt.tipo == "select" then
+      local minV = opt.min or 0
+      local maxV = opt.max or (opt.options and #opt.options or 1)
+      if PointInRect(x, y, L.icon1) then
+        ApplyOption(opt, math.max(minV, (opt.value or minV) - 1))
+        return true
+      elseif PointInRect(x, y, L.icon2) then
+        ApplyOption(opt, math.min(maxV, (opt.value or minV) + 1))
+        return true
+      end
+
+    elseif opt.tipo == "slider" and PointInRect(x, y, L.slider) then
+      active_slider = { opt = opt, rect = L.slider }
+      UpdateSliderFromMouse(opt, L.slider, x)
+      return true -- cattura MouseMove e MouseRelease!
+    end
   end
-	if button== 1 then -- aggiunto rev1
-		if (widget:IsAbove(x, y)) then
-		
-		--[[ esempio
-	-- Camera shake effect  A SINISTRA icona "ON/OFF"	 WIDGET
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_camerashake = valore_camerashake + 1
-				if valore_camerashake > 1 then
-				 valore_camerashake = 0
-				end
-				if valore_camerashake == 0 then
-					Spring.SendCommands({"luaui disablewidget Lups"}) 				-- disabilito il widget --- 
-					Spring.SendCommands({"luaui disablewidget LupsManager"}) 		-- disabilito il widget
-					Spring.SetConfigInt("LupsActive", 0)							-- imposto il widget nel springcongig
-				elseif valore_camerashake == 1 then
-					Spring.SendCommands({"luaui enablewidget Lups"}) 				-- abilito il widget
-					Spring.SendCommands({"luaui enablewidget LupsManager"}) 		-- abilito il widget
-					Spring.SetConfigInt("LupsActive", 1)						    -- imposto il widget nel springcongig				
-				end				
-				return true		
-		
-		
-		]]--
-			
-		
-				-- SHOW UNITS RANK A SINISTRA icona "ON/OFF" -- se clicco sull'icona della relativa opzione, aggiungo +1 al valore, di conseguenza diventa 0 o 1. Serve per impostare poi la grafica corretta della casella di selezione ON/OFF
-			if ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_showunitrank = valore_showunitrank + 1
-				if valore_showunitrank > 1 then
-				 valore_showunitrank = 0
-				end
-				if valore_showunitrank == 0 then
-					Spring.SendCommands({"luaui disablewidget Rank Icons"}) 				-- disabilito il widget
-					Spring.SetConfigInt("optvisual_ShowUnitRank", 0)							-- imposto il widget nel springcongig
-				elseif valore_showunitrank == 1 then
-					Spring.SendCommands({"luaui enablewidget Rank Icons"}) 				-- abilito il widget
-					Spring.SetConfigInt("optvisual_ShowUnitRank", 1)		
-				end
-				return true
-				-- show unit healt A DESTRA icona "ON/OFF" -- ################################# se clicco sull'icona della relativa opzione, aggiungo +1 al valore, di conseguenza diventa 0 o 1. Serve per impostare poi la grafica corretta della casella di selezione ON/OFF			
-			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_unitshealt = valore_unitshealt + 1
-				if valore_unitshealt > 1 then
-					valore_unitshealt = 0
-				end
-				if valore_unitshealt == 0 then
-					Spring.SendCommands({"luaui disablewidget HealthBars"}) 				-- disabilito il widget
-					Spring.SetConfigInt("optvisual_HealthBars", 0)							-- imposto il widget nel springcongig
-				elseif valore_unitshealt == 1 then
-					Spring.SendCommands({"luaui enablewidget HealthBars"}) 				-- abilito il widget
-					Spring.SetConfigInt("optvisual_HealthBars", 1)		
-				end
-				return true		
-				-- Show ETA  A SINISTRA icona "ON/OFF"
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_showeta = valore_showeta + 1
-				if valore_showeta > 1 then
-					valore_showeta = 0
-				end
-				if valore_showeta == 0 then
-					Spring.SendCommands({"luaui disablewidget BuildETA"}) 				-- disabilito il widget
-					Spring.SetConfigInt("optvisual_BuildETA", 0)							-- imposto il widget nel springcongig
-				elseif valore_showeta == 1 then
-					Spring.SendCommands({"luaui enablewidget BuildETA"}) 				-- abilito il widget
-					Spring.SetConfigInt("optvisual_BuildETA", 1)		
-				end
-				return true
-				-- Show spawn position A SINISTRA RIGA 8 icona "ON/OFF"
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_showspawnpos = valore_showspawnpos + 1
-				if valore_showspawnpos > 1 then
-					valore_showspawnpos = 0
-				end
-				if valore_showspawnpos == 0 then
-					Spring.SendCommands({"luaui disablewidget Start Point Adder"}) 				-- disabilito il widget
-					Spring.SetConfigInt("optvisual_howspawnpos", 0)							-- imposto il widget nel springcongig
-				elseif valore_showspawnpos == 1 then
-					Spring.SendCommands({"luaui enablewidget Start Point Adder"}) 				-- abilito il widget
-					Spring.SetConfigInt("optvisual_howspawnpos", 1)		
-				end
-				return true				
-				--  units AUREA A DESTRA  icona "ON/OFF" -- se clicco sull'icona della relativa opzione, aggiungo +1 al valore, di conseguenza diventa 0 o 1. Serve per impostare poi la grafica corretta della casella di selezione ON/OFF
-			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi+altezza_icona_opzioni	)) then
-				valore_showunitsaura = valore_showunitsaura + 1
-				if valore_showunitsaura > 1 then
-					valore_showunitsaura = 0
-				end
-				if valore_showunitsaura == 0 then
-					Spring.SendCommands({"luaui disablewidget Spotter"}) 				-- disabilito il widget
-					Spring.SetConfigInt("optvisual_Spotter", 0)							-- imposto il widget nel springcongig
-				elseif valore_showunitsaura == 1 then
-					Spring.SendCommands({"luaui enablewidget Spotter"}) 				-- abilito il widget
-					Spring.SetConfigInt("optvisual_Spotter", 1)		
-				end
-				return true				
-				-- Camera shake effect  A SINISTRA icona "ON/OFF"	 WIDGET
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_camerashake = valore_camerashake + 1
-				if valore_camerashake > 1 then
-				 valore_camerashake = 0
-				end
-				if valore_camerashake == 0 then
-					Spring.SendCommands({"luaui disablewidget CameraShake"}) 				-- disabilito il widget
-					Spring.SetConfigInt("optvisual_CameraShake", 0)							-- imposto il widget nel springcongig
-				elseif valore_camerashake == 1 then
-					Spring.SendCommands({"luaui enablewidget CameraShake"}) 				-- abilito il widget
-					Spring.SetConfigInt("optvisual_CameraShake", 1)		
-				end			
-				return true
-				-- show vertical line A DESTRA  icona "ON/OFF"	 WIDGET	
-			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_verticalline = valore_verticalline + 1
-				if valore_verticalline > 1 then
-				 valore_verticalline = 0
-				end
-				if valore_verticalline == 0 then
-					Spring.SendCommands({"luaui disablewidget Vertical Line on Radar Dots"}) 				-- disabilito il widget
-					Spring.SetConfigInt("optvisual_verticalline", 0)							-- imposto il widget nel springcongig
-				elseif valore_verticalline == 1 then
-					Spring.SendCommands({"luaui enablewidget Vertical Line on Radar Dots"}) 				-- abilito il widget
-					Spring.SetConfigInt("optvisual_verticalline", 1)		
-				end						
-				return true		
-				-- Show teammates selected units  A SINISTRA icona "ON/OFF"	 WIDGET
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_teammateselunits = valore_teammateselunits + 1
-				if valore_teammateselunits > 1 then
-				 valore_teammateselunits = 0
-				end
-				if valore_teammateselunits == 0 then
-					Spring.SendCommands({"luaui disablewidget Ally Selected Units"}) 				-- disabilito il widget
-					Spring.SetConfigInt("optvisual_teammateselunits", 0)							-- imposto il widget nel springcongig
-				elseif valore_teammateselunits == 1 then
-					Spring.SendCommands({"luaui enablewidget Ally Selected Units"}) 				-- abilito il widget
-					Spring.SetConfigInt("optvisual_teammateselunits", 1)		
-				end		
-				return true
-				-- shown ingame alert A DESTRA  icona "ON/OFF"	 WIDGET ######################################## da concludere #################################
-			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_showingamealert = valore_showingamealert + 1
-				if valore_showingamealert > 1 then
-				 valore_showingamealert = 0
-				end
-				if valore_showingamealert == 0 then
-					Spring.SendCommands({"luaui disablewidget alert"}) 		-- disabilito il widget ################# da implementare!!!!!!
-					Spring.SetConfigInt("optvisual_showingamealert", 0)	
-				elseif valore_showingamealert == 1 then
-					Spring.SendCommands({"luaui enablewidget alert"}) 		-- abilito il widget ################# da implementare!!!!!!
-					Spring.SetConfigInt("optvisual_showingamealert", 1)					
-				end		
-				return true					
-				-- Mapborder  A SINISTRA icona "ON/OFF" -- se clicco sull'icona della relativa opzione, aggiungo +1 al valore, di conseguenza diventa 0 o 1. Serve per impostare poi la grafica corretta della casella di selezione ON/OFF
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_WindowedEdgeMove = valore_WindowedEdgeMove + 1
-				if valore_WindowedEdgeMove > 1 then
-					valore_WindowedEdgeMove = 0
-				end
-				if valore_WindowedEdgeMove == 0 then
-					Spring.SendCommands("WindowedEdgeMove 0")
-					Spring.SetConfigInt("WindowedEdgeMove", 0)	
-				elseif valore_WindowedEdgeMove == 1 then
-					Spring.SendCommands("WindowedEdgeMove 1")
-					Spring.SetConfigInt("WindowedEdgeMove", 1)		
-				end
-				return true
-				-- Blinking units A DESTRA  icona "ON/OFF" --- le unità non controllate lampeggiano
-			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_gamespeed = valore_gamespeed + 1
-				if valore_gamespeed > 1 then
-					valore_gamespeed = 0
-				end
-				if valore_gamespeed == 0 then
-					Spring.SendCommands("ShowSpeed 0")
-					Spring.SetConfigInt("ShowSpeed", 0)	
-				elseif valore_gamespeed == 1 then
-					Spring.SendCommands("ShowSpeed 1")
-					Spring.SetConfigInt("ShowSpeed", 1)		
-				end
-				return true						
-				-- shadows icona "<-"
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_comnametag = valore_comnametag - 1
-				if valore_comnametag < 0 then
-					valore_comnametag = 0
-				end
-				if valore_comnametag == 0 then
-					Spring.SendCommands("Shadows 0")
-					Spring.SetConfigInt("Shadows", 0)	
-				elseif valore_comnametag == 1 then
-					Spring.SendCommands("Shadows 1")
-					Spring.SetConfigInt("Shadows", 1)		
-				elseif valore_comnametag == 2 then
-					Spring.SendCommands("Shadows 2")
-					Spring.SetConfigInt("Shadows", 2)	
-				end
-				return true
-				-- shadows icona "->"
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi) and (y >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)) then							
-				valore_comnametag = valore_comnametag + 1
-				if valore_comnametag > 2 then
-					valore_comnametag = 2
-				end
-				if valore_comnametag == 0 then
-					Spring.SendCommands("Shadows 0")
-					Spring.SetConfigInt("Shadows", 0)	
-				elseif valore_comnametag == 1 then
-					Spring.SendCommands("Shadows 1")
-					Spring.SetConfigInt("Shadows", 1)		
-				elseif valore_comnametag == 2 then
-					Spring.SendCommands("Shadows 2")
-					Spring.SetConfigInt("Shadows", 2)	
-				end				
-				return true				
-					-- Show environment effects (snow, rain, etc) 	icona "ON/OFF"	 WIDGET -- ########################################### eliminare / opzione avanzata
-			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_showenvironmental = valore_showenvironmental + 1
-				if valore_showenvironmental > 1 then	
-					valore_showenvironmental = 0
-				end 
-				if valore_showenvironmental == 0 then
-					Spring.SendCommands({"luaui disablewidget Snow"}) 		-- disabilito il widget
-					Spring.SetConfigInt("optvisual_EnviroActive", 0)	
-				elseif valore_showenvironmental == 1 then
-					Spring.SendCommands({"luaui enablewidget Snow"}) 		-- abilito il widget
-					Spring.SetConfigInt("optvisual_EnviroActive", 1)					
-				end					
---			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)) then
---				Echo("test environment")
---				return true		
-				-- Set cameramode   icona "<-"
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_cameramode = valore_cameramode - 1
-				if valore_cameramode < 0 then
-					valore_cameramode = 0
-				end
-				Spring.SendCommands("CamMode"..valore_cameramode)
-				Spring.SetConfigInt("CamMode", valore_cameramode)					
-				return true
-				-- Set cameramode icona "->"
-			elseif ((x >= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (x <= Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi) and (y >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)) then							
-				valore_cameramode = valore_cameramode + 1
-				if valore_cameramode > 5 then
-					valore_cameramode = 5	
-				end
-				Spring.SendCommands("CamMode"..valore_cameramode)
-				Spring.SetConfigInt("CamMode", valore_cameramode)		
-				return true		
-				-- Water type 	icona "<-"		
-			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_allycur = valore_allycur - 1
-				if valore_allycur < 0 then
-					valore_allycur = 0
-				end
-				if valore_allycur == 0 then
-					Spring.SendCommands("luaui disablewidget AllyCursors")
-					Spring.SetConfigInt("optvisual_allycur", 0)	
-				elseif valore_allycur == 1 then
-					Spring.SendCommands("luaui enablewidget AllyCursors")  	---########### sistemare valori e widget (allo stato attuale il widget è solo ON/OFF e non un valore, pertanto andrà modificato il widget
-					Spring.SetConfigInt("optvisual_allycur", 1)		
-				elseif valore_allycur == 2 then
-					Spring.SendCommands("luaui enablewidget AllyCursors")	---########### sistemare valori e widget (allo stato attuale il widget è solo ON/OFF
-					Spring.SetConfigInt("optvisual_allycur", 2)	
-				elseif valore_allycur == 3 then
-					Spring.SendCommands("luaui enablewidget AllyCursors")	---########### sistemare valori e widget (allo stato attuale il widget è solo ON/OFF
-					Spring.SetConfigInt("optvisual_allycur", 3)	
-				elseif valore_allycur == 4 then
-					Spring.SendCommands("luaui enablewidget AllyCursors")	---########### sistemare valori e widget (allo stato attuale il widget è solo ON/OFF
-					Spring.SetConfigInt("optvisual_allycur", 4)						
-				end		
-				return true		
-				-- Water type 	icona "->"		
-			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi) and (y >= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_allycur = valore_allycur + 1
-				if valore_allycur > 4 then
-					valore_allycur = 4
-				end
-				if valore_allycur == 0 then
-					Spring.SendCommands("luaui disablewidget AllyCursors")	---########### sistemare valori e widget (allo stato attuale il widget è solo ON/OFF
-					Spring.SetConfigInt("optvisual_allycur", 0)	
-				elseif valore_allycur == 1 then
-					Spring.SendCommands("luaui enablewidget AllyCursors")	---########### sistemare valori e widget (allo stato attuale il widget è solo ON/OFF
-					Spring.SetConfigInt("optvisual_allycur", 1)		
-				elseif valore_allycur == 2 then
-					Spring.SendCommands("luaui enablewidget AllyCursors")	---########### sistemare valori e widget (allo stato attuale il widget è solo ON/OFF
-					Spring.SetConfigInt("optvisual_allycur", 2)	
-				elseif valore_allycur == 3 then
-					Spring.SendCommands("luaui enablewidget AllyCursors")	---########### sistemare valori e widget (allo stato attuale il widget è solo ON/OFF
-					Spring.SetConfigInt("optvisual_allycur", 3)	
-				elseif valore_allycur == 4 then
-					Spring.SendCommands("luaui enablewidget AllyCursors")	---########### sistemare valori e widget (allo stato attuale il widget è solo ON/OFF
-					Spring.SetConfigInt("optvisual_allycur", 4)						
-				end		
-				return true			
-				-- Show DPS A DESTRA RIGA 3  icona "ON/OFF"
-			elseif ((x >= Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone) and (x <= Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone) and (y >= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi) and (y <= Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi+altezza_icona_opzioni)) then
-				valore_showdps = valore_showdps + 1
-				if valore_showdps > 1 then
-					valore_showdps = 0
-				end
-				if valore_showdps == 0 then
-					Spring.SendCommands({"luaui disablewidget Display DPS"}) 				-- disabilito il widget
-					Spring.SetConfigInt("optvisual_DisplayDPS", 0)							-- imposto il widget nel springcongig
-				elseif valore_showdps == 1 then
-					Spring.SendCommands({"luaui enablewidget Display DPS"}) 				-- abilito il widget
-					Spring.SetConfigInt("optvisual_DisplayDPS", 1)		
-				end		
-				return true		
 
-			-- BACK button	
-			elseif ((x >=Pos_x_mainmenu+posx_menu_button) and (x <= Pos_x_mainmenu+posx_menu_button+larghezza_menu_buttons) and (y >= Pos_y_mainmenu+posy_menu_button) and (y <= Pos_y_mainmenu+posy_menu_button+altezza_menu_buttons)) then
-			Spring.SendCommands("open_WMRTS_menu")		-- invia comando per spegnere il minibutton mainmenu del minimenu
-			Spring.SendCommands("close_WMRTS_visuals")		-- invia comando per spegnere il visualsmenu		
-			return true
-			
-			-- CLOSE button						
-			elseif ((x >= Pos_x_mainmenu+posx_menu_button+distance_x_menu_button+larghezza_mainmenu/2) and (x <= Pos_x_mainmenu+posx_menu_button+distance_x_menu_button+larghezza_menu_buttons+larghezza_mainmenu/2) and (y >= Pos_y_mainmenu+posy_menu_button) and (y <= Pos_y_mainmenu+posy_menu_button+altezza_menu_buttons)) then
-			Spring.SendCommands("close_WMRTS_minimenu")		-- invia comando per spegnere il minibutton mainmenu del minimenu
-			Spring.SendCommands("close_WMRTS_visuals")		-- invia comando per spegnere il visualsmenu			
---			Spring.Echo("chiudere")
-			return true		
+  for _, btn in ipairs(pulsanti_basso) do
+    if not btn.visible or btn.visible() then
+      local r = {
+        x1 = Pos_x_mainmenu + btn.rx, y1 = Pos_y_mainmenu + btn.ry,
+        x2 = Pos_x_mainmenu + btn.rx + btn.w, y2 = Pos_y_mainmenu + btn.ry + btn.h
+      }
+      if PointInRect(x, y, r) then
+        btn.onClick()
+        return true
+      end
+    end
+  end
 
-
-				
-			end -- posizioni menu
-		end -- isAbove
-	end -- button = 1
-    return false
-  end -- GUIHidden
-end -- function
-
-local function drawingpulsanti()
--- pulsanti close e back 
--- pulsante back, first button
-  	gl.Color(1,1,1,1)
-	gl.Texture(button_back)	-- add the icon
-	gl.TexRect(Pos_x_mainmenu+posx_menu_button,Pos_y_mainmenu+posy_menu_button, Pos_x_mainmenu+posx_menu_button+larghezza_menu_buttons,Pos_y_mainmenu+posy_menu_button+altezza_menu_buttons)	
-	gl.Texture(false)	-- fine texture		
-
-	-- pulsante close
-  	gl.Color(1,1,1,1)
-	gl.Texture(button_close)	
-	gl.TexRect(Pos_x_mainmenu+posx_menu_button+distance_x_menu_button+larghezza_mainmenu/2,Pos_y_mainmenu+posy_menu_button, Pos_x_mainmenu+posx_menu_button+distance_x_menu_button+larghezza_menu_buttons+larghezza_mainmenu/2,Pos_y_mainmenu+posy_menu_button+altezza_menu_buttons)	
-	gl.Texture(false)	-- fine texture		
-
--- testi dei PULSANTI back e close
-	-- testo main menu (back)
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print(("MAIN MENU"), Pos_x_mainmenu+posx_menu_button+ 45, Pos_y_mainmenu+posy_menu_button +9, 9, "ocn") -- BACK BUTTON	
-	font_generale:End()	
-	-- testo pulsante close	
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("CLOSE", Pos_x_mainmenu+posx_menu_button+distance_x_menu_button + 28+larghezza_mainmenu/2, Pos_y_mainmenu+posy_menu_button+7 ,9,'ds')
-	font_generale:End()		
+  return false
 end
 
---------------------------------------
--- DISEGNO IL MINIMENU
---------------------------------------
+function widget:MouseMove(x, y, dx, dy, button)
+  if active_slider then
+    UpdateSliderFromMouse(active_slider.opt, active_slider.rect, x)
+  end
+end
+
+function widget:MouseRelease(x, y, button)
+  if active_slider then
+    UpdateSliderFromMouse(active_slider.opt, active_slider.rect, x)
+    active_slider = nil
+  end
+end
+
+--------------------------------------------------------------------------------
+-- DISEGNO
+--------------------------------------------------------------------------------
 function widget:DrawScreen()
-if visualsmenu_attivo then -- se il main menu è attivo, allora disegnalo
+  if not visualsmenu_attivo then return end
 
--- inserisco il background del mainmenu
-	gl.Color(1,1,1,1)
-	gl.Texture(backgroundmainmenu)	
-	gl.TexRect(	Pos_x_mainmenu,Pos_y_mainmenu,Pos_x_mainmenu+larghezza_mainmenu,Pos_y_mainmenu+altezza_mainmenu)	
-	gl.Texture(false)	-- fine texture	
+  -- Background & intestazione
+  gl.Color(1, 1, 1, 1)
+  gl.Texture(backgroundmainmenu)
+  gl.TexRect(Pos_x_mainmenu, Pos_y_mainmenu, Pos_x_mainmenu + larghezza_mainmenu, Pos_y_mainmenu + altezza_mainmenu)
+  gl.Texture(false)
 
--- Intestazione del menu
-	-- testo
-	font_intestazione:SetTextColor(1, 1, 1, 1)
-	font_intestazione:Begin()
-	font_intestazione:Print("Visual settings", Pos_x_mainmenu+70, Pos_y_mainmenu + 220+25,14,'ds')
-	font_intestazione:End()	
-	
--- icona principale del menu
-	gl.Color(1,1,1,1)
-	gl.Texture(icona_visualsmenu)	
-	gl.TexRect(	Pos_x_mainmenu+margine_sx_icona_visualsmenu,Pos_y_mainmenu+altezza_mainmenu+margine_su_icona_visualsmenu,Pos_x_mainmenu+margine_sx_icona_visualsmenu+larghezza_icona_visualsmenu,Pos_y_mainmenu+altezza_mainmenu+margine_su_icona_visualsmenu+altezza_icona_visualsmenu)	
-	gl.Texture(false)	-- fine texture	
+  font_intestazione:SetTextColor(1, 1, 1, 1)
+  font_intestazione:Begin()
+  font_intestazione:Print("Visual settings", Pos_x_mainmenu + 70, Pos_y_mainmenu + 245, 14, 'ds')
+  font_intestazione:End()
 
--- voce dx unit healt
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Show units healt", Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga7,12,'ds')
-	font_generale:End()		
-	-- icona
-	gl.Color(1,1,1,1)
-	if valore_unitshealt == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_unitshealt == 1 then
-	gl.Texture(icona_on)		
-	end	
-	gl.TexRect(	Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi,Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
-	
--- voce sx showunitrank
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Show units rank", Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga7 ,12,'ds')
-	font_generale:End()
-	-- icona	
-	gl.Color(1,1,1,1)
-	if valore_showunitrank == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_showunitrank == 1 then
-	gl.Texture(icona_on)		
-	end	
-	gl.TexRect(	Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi,Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga7 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
+  gl.Color(1, 1, 1, 1)
+  gl.Texture(icona_visualsmenu)
+  gl.TexRect(Pos_x_mainmenu + 20, Pos_y_mainmenu + altezza_mainmenu - 30, Pos_x_mainmenu + 60, Pos_y_mainmenu + altezza_mainmenu + 10)
+  gl.Texture(false)
 
--- voce dx units aurea
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Show units aurea", Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga6,12,'ds')
-	font_generale:End()		
-	-- icona
-	gl.Color(1,1,1,1)
-	if valore_showunitsaura == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_showunitsaura == 1 then
-	gl.Texture(icona_on)		
-	end	
-	gl.TexRect(	Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi,Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
-	
--- voce sx Show ETA
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Show ETA bars", Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga6 ,12,'ds')
-	font_generale:End()
-	-- icona	
-	gl.Color(1,1,1,1)
-	if valore_showeta == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_showeta == 1 then
-	gl.Texture(icona_on)		
-	end		
-	gl.TexRect(	Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi,Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga6 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
-	
--- voce dx Show vertical lines
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Show vertical lines", Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga5,12,'ds')
-	font_generale:End()		
-	-- icona
-	gl.Color(1,1,1,1)
-	if valore_verticalline == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_verticalline == 1 then
-	gl.Texture(icona_on)		
-	end		
-	gl.TexRect(	Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi,Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
-	
--- voce sx Camera shake during explosions
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Camera shake during explosions", Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga5 ,12,'ds')
-	font_generale:End()
-	-- icona	
-	gl.Color(1,1,1,1)
-	if valore_camerashake == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_camerashake == 1 then
-	gl.Texture(icona_on)		
-	end	
-	gl.TexRect(	Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi,Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga5 - distanzay_icone_testi+altezza_icona_opzioni)
-	gl.Texture(false)	-- fine texture		
+  -- Opzioni della pagina corrente
+  local lista = pagine[pagina_corrente] or {}
+  for i, opt in ipairs(lista) do
+    local L = GetOptionLayout(i)
 
--- voce dx show ingame alert
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Show ingame alerts", Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga4,12,'ds')
-	font_generale:End()		
-	-- icona
-	gl.Color(1,1,1,1)
-	if valore_showingamealert == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_showingamealert == 1 then
-	gl.Texture(icona_on)		
-	end		
-	gl.TexRect(	Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi,Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
-	
--- voce sx Multiplayer: Show teammates selected units
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Multiplayer: Show teammates selected units", Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga4 ,12,'ds')
-	font_generale:End()
-	-- icona	
-	gl.Color(1,1,1,1)
-	if valore_teammateselunits == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_teammateselunits == 1 then
-	gl.Texture(icona_on)		
-	end		
-	gl.TexRect(	Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi,Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga4 - distanzay_icone_testi+altezza_icona_opzioni)
-	gl.Texture(false)	-- fine texture		
+    -- Testo opzione
+    local testo = opt.label
+    if opt.tipo == "select" then
+      local valStr = (opt.options and opt.options[opt.value]) or tostring(opt.value)
+      testo = opt.label .. ": " .. valStr
+    elseif opt.tipo == "slider" then
+      testo = opt.label .. ": " .. tostring(opt.value)
+    end
 
--- voce dx Show game speed
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Show game speed", Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga8,12,'ds')
-	font_generale:End()		
-	-- icona
-	gl.Color(1,1,1,1)
-	if valore_gamespeed == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_gamespeed == 1 then
-	gl.Texture(icona_on)		
-	end		
-	gl.TexRect(	Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi,Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
+    local tx = (opt.tipo == "slider") and (L.colX + 22) or L.textX
+    font_generale:SetTextColor(1, 1, 1, 1)
+    font_generale:Begin()
+    font_generale:Print(testo, tx, L.textY, 12, 'ds')
+    font_generale:End()
 
--- voce dx Show DPS
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Show DPS", Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga3,12,'ds')
-	font_generale:End()		
-	-- icona
-	gl.Color(1,1,1,1)
-	if valore_showdps == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_showdps == 1 then
-	gl.Texture(icona_on)		
-	end		
-	gl.TexRect(	Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi,Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
+    -- Controllo grafico (toggle / select / slider)
+    gl.Color(1, 1, 1, 1)
+    if opt.tipo == "toggle" then
+      gl.Texture(opt.value == 1 and icona_on or icona_off)
+      gl.TexRect(L.icon1.x1, L.icon1.y1, L.icon1.x2, L.icon1.y2)
+      gl.Texture(false)
 
--- voce sx show spawn position
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Show initial spawn position", Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga8 ,12,'ds')
-	font_generale:End()
-	-- icona	
-	gl.Color(1,1,1,1)
-	if valore_showspawnpos == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_showspawnpos == 1 then
-	gl.Texture(icona_on)		
-	end	
-	gl.TexRect(	Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi,Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga8 - distanzay_icone_testi+altezza_icona_opzioni)
-	gl.Texture(false)	-- fine texture		
-	
--- voce sx WindowedEdgeMove
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("Edge camera move -require restart", Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga3 ,12,'ds')
-	font_generale:End()
-	-- icona	
-	gl.Color(1,1,1,1)
-	if valore_WindowedEdgeMove == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_WindowedEdgeMove == 1 then
-	gl.Texture(icona_on)		
-	end	
-	gl.TexRect(	Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi,Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga3 - distanzay_icone_testi+altezza_icona_opzioni)
-	gl.Texture(false)	-- fine texture		
-	
--- voce dx Edge camera move (require restart) ################################################ opzione vuota da eliminare
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print("remove this option", Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga2,12,'ds')
-	font_generale:End()		
-	-- icona
-	gl.Color(1,1,1,1)
-		if valore_showenvironmental == 0 then
-	gl.Texture(icona_off)	
-	elseif valore_showenvironmental == 1 then
-	gl.Texture(icona_on)		
-	end		
-	gl.TexRect(	Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi,Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
-	
--- voce sx Commander name tag
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-		if valore_comnametag == 0 then
-			font_generale:Print("Commander name tag: OFF", Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga2 ,12,'ds')	
-		elseif valore_comnametag == 1 then
-			font_generale:Print("Commander name tag: Small", Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga2 ,12,'ds')	
-		elseif valore_comnametag == 2 then		
-			font_generale:Print("Commander name tag: Big", Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga2 ,12,'ds')			
-		end		
-	
-	font_generale:End()
-	-- icona down
-	gl.Color(1,1,1,1)
-	gl.Texture(icona_prec)	
-	gl.TexRect(	Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi,Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)
-	gl.Texture(false)	-- fine texture		
-	-- icona up
-	gl.Color(1,1,1,1)
-	gl.Texture(icona_succ)	
-	gl.TexRect(	Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi,Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi,Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi,Pos_y_mainmenu +posy_riga2 - distanzay_icone_testi+altezza_icona_opzioni)
-	gl.Texture(false)	-- fine texture		
+    elseif opt.tipo == "select" then
+      gl.Texture(icona_prec)
+      gl.TexRect(L.icon1.x1, L.icon1.y1, L.icon1.x2, L.icon1.y2)
+      gl.Texture(icona_succ)
+      gl.TexRect(L.icon2.x1, L.icon2.y1, L.icon2.x2, L.icon2.y2)
+      gl.Texture(false)
 
--- voce dx Multiplayer: Show teammates cursoror / Show teammater cursor with name
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-		if valore_allycur == 0 then
-			font_generale:Print("Multiplayer: don't show teammates cursoror", Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga1,12,'ds')
-		elseif valore_allycur == 1 then
-			font_generale:Print("Multiplayer: show teammates cursor",  Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga1,12,'ds')
-		elseif valore_allycur == 2 then		
-			font_generale:Print("Multiplayer: Show teammates cursor with name",  Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga1,12,'ds')	
-		elseif valore_allycur == 3 then	 -- ############################################################ eliminare!!!!!!	
-			font_generale:Print("eliminare",  Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga1,12,'ds')  -- ############################################################ eliminare!!!!!!
-		elseif valore_allycur == 4 then	 -- ############################################################ eliminare!!!!!!	
-			font_generale:Print("eliminare",  Pos_x_mainmenu + margine_sx_scritte+ larghezza_mainmenu/2, Pos_y_mainmenu + posy_riga1,12,'ds')  -- ############################################################ eliminare!!!!!!
-		end			
-	font_generale:End()		
-	-- icona down
-	gl.Color(1,1,1,1)
-	gl.Texture(icona_prec)	
-	gl.TexRect(	Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi,Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
-	-- icona up
-	gl.Color(1,1,1,1)
-	gl.Texture(icona_succ)	
-	gl.TexRect(	Pos_x_mainmenu+larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi,Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi,Pos_x_mainmenu +larghezza_mainmenu/2 + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi,Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture			
-	
--- voce sx camera mode  
-	-- testo
-	font_generale:SetTextColor(1, 1, 1, 1)
-	font_generale:Begin()
-	font_generale:Print(("Camera mode: "..valore_cameramode), Pos_x_mainmenu + margine_sx_scritte, Pos_y_mainmenu + posy_riga1 ,12,'ds')
-	font_generale:End()
-	-- icona down
-	gl.Color(1,1,1,1)
-	gl.Texture(icona_prec)	
-	gl.TexRect(	Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi,Pos_x_mainmenu +margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi-interpazio_icone,Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture		
-	-- icona up
-	gl.Color(1,1,1,1)
-	gl.Texture(icona_succ)	
-	gl.TexRect(	Pos_x_mainmenu+ margine_sx_scritte-larghezza_icona_opzioni*2-distanzax_icone_testi,Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi,Pos_x_mainmenu + margine_sx_scritte-larghezza_icona_opzioni-distanzax_icone_testi,Pos_y_mainmenu +posy_riga1 - distanzay_icone_testi+altezza_icona_opzioni)	
-	gl.Texture(false)	-- fine texture			
-	
--- riquadro selettore delle opzioni del menu----------------------------------------------
-	if  selettore_visibile then
-	gl.Color(1,1,1,1)
-	gl.Texture(selettore)	
-	gl.TexRect(	posx_selettore,posy_selettore,posx_selettore + larghezza_mainmenu/2 , posy_selettore + altezza_selettore)	
-	gl.Texture(false)	-- fine texture		
-	end
--- disegno i pulsanti close e back	
-drawingpulsanti()
+    elseif opt.tipo == "slider" then
+      local s = L.slider
+      local minV, maxV = opt.min or 0, opt.max or 100
+      local frac = (opt.value - minV) / math.max(0.0001, maxV - minV)
+      if frac < 0 then frac = 0 elseif frac > 1 then frac = 1 end
 
--- riquadro selettore dei pulsanti back, close ecc----------------------------------------------
-	if  selettore_buttons_visibile then
-	gl.Color(1,1,1,1)
-	gl.Texture(selettore_button)	
-	gl.TexRect(	posx_selettore_buttons,posy_selettore_buttons,posx_selettore_buttons+larghezza_menu_buttons ,posy_selettore_buttons + altezza_menu_buttons)	
-	gl.Texture(false)	-- fine texture		
-	end
-	
--- add gui shader----------------------------------------------
-	if (WG['guishader_api'] ~= nil) then
-	WG['guishader_api'].InsertRect(Pos_x_mainmenu,Pos_y_mainmenu,Pos_x_mainmenu+larghezza_mainmenu,Pos_y_mainmenu+altezza_mainmenu,'WMRTS_Guishader')
-	end
-	
-end -- if visualsmenu_attivo	
-end --drawscreen
+      -- Barra sfondo
+      gl.Color(0.2, 0.2, 0.2, 0.9)
+      gl.Rect(s.x1, s.y1, s.x2, s.y2)
+      -- Barra riempita
+      gl.Color(0.2, 0.7, 1.0, 0.9)
+      gl.Rect(s.x1, s.y1, s.x1 + frac * (s.x2 - s.x1), s.y2)
+      -- Cursore (pallino/rettangolo)
+      local knobX = s.x1 + frac * (s.x2 - s.x1)
+      gl.Color(1, 1, 1, 1)
+      gl.Rect(knobX - 3, s.y1 - 2, knobX + 3, s.y2 + 2)
+    end
+  end
 
+  -- Selettore hover opzione
+  if hovered_rect then
+    gl.Color(1, 1, 1, 1)
+    gl.Texture(selettore)
+    gl.TexRect(hovered_rect.x, hovered_rect.y, hovered_rect.x + larghezza_mainmenu / 2, hovered_rect.y + altezza_selettore)
+    gl.Texture(false)
+  end
+
+  -- Pulsanti in basso + numero pagina
+  for _, btn in ipairs(pulsanti_basso) do
+    if not btn.visible or btn.visible() then
+      local bx1 = Pos_x_mainmenu + btn.rx
+      local by1 = Pos_y_mainmenu + btn.ry
+      gl.Color(1, 1, 1, 1)
+      gl.Texture(btn.tex)
+      gl.TexRect(bx1, by1, bx1 + btn.w, by1 + btn.h)
+      gl.Texture(false)
+
+      font_generale:SetTextColor(1, 1, 1, 1)
+      font_generale:Begin()
+      font_generale:Print(btn.text, bx1 + btn.w / 2, by1 + 9, 9, "ocn")
+      font_generale:End()
+    end
+  end
+
+  if #pagine > 1 then
+    font_generale:SetTextColor(1, 1, 1, 1)
+    font_generale:Begin()
+    font_generale:Print("Page " .. pagina_corrente .. " / " .. #pagine, Pos_x_mainmenu + larghezza_mainmenu / 2, Pos_y_mainmenu - 1, 10, "ocn")
+    font_generale:End()
+  end
+
+  -- Selettore hover pulsanti in basso
+  if hovered_btn then
+    gl.Color(1, 1, 1, 1)
+    gl.Texture(selettore_button)
+    gl.TexRect(hovered_btn.x, hovered_btn.y, hovered_btn.x + hovered_btn.w, hovered_btn.y + hovered_btn.h)
+    gl.Texture(false)
+  end
+
+  if WG['guishader_api'] then
+    WG['guishader_api'].InsertRect(Pos_x_mainmenu, Pos_y_mainmenu, Pos_x_mainmenu + larghezza_mainmenu, Pos_y_mainmenu + altezza_mainmenu, 'WMRTS_Guishader')
+  end
+end
