@@ -139,7 +139,55 @@ local Presets = {
 			bsx = 30, bsy = 30,
 		},
 	},
+	
+	maxi2 = {
+		buildordermenu = {
+			iconsdimensions = 100,
+			margine = 10,
+			x_Nicon_build = 5, y_Nicon_build = 3,
+			x_Nicon_order = 4, y_Nicon_order = 3,
+			x_orderMenu = 544,
+			ancora_y = 330,
+			intButtonsX = 2, intButtonsY = 2,
+			build_texture = ":l:" .. imgDir .. "buildmenu/build_bkgnd_maxi.png",
+			order_texture = ":l:" .. imgDir .. "buildmenu/order_bkgnd_maxi.png",
+		},
+		resourcebars = {
+			sx = 520, sy = 58,
+			ancora_x = 14,
+			metal_y = 262, energy_y = 330, livrium_y = 398,
+			barsy = 10, fontsize = 22, margin = 10,
+			icon_sx = 40, icon_sy = 42, icon_ox = -10, icon_oy = 6,
+			metal_texture   = ":l:" .. imgDir .. "resourcesmenu/metal_bkgnd_maxi.png",
+			energy_texture  = ":l:" .. imgDir .. "resourcesmenu/energy_bkgnd_maxi.png",
+			livrium_texture = ":l:" .. imgDir .. "resourcesmenu/energy_bkgnd_maxi.png",
+		},
+		tooltip = {
+			sx = 520, sy = 190,
+			ancora_x = 14, ancora_y = 194,
+			fontsize = 20, margin = 22,
+			texture = ":l:" .. imgDir .. "tooltip/tool_bkgnd_maxi.png",
+		},
+		chatinput = {
+			sx = 1032, sy = 50,
+			ancora_x = 14, ancora_y = 390,
+			fontsize = 28, margin = 12,
+			texture = ":l:" .. imgDir .. "chatmenu/chatinput_bkgnd_maxi.png",
+		},
+		console = {
+			sx = 1032,
+			ancora_x = 20, ancora_y = 900,
+			fontsize = 20, margin = 12,
+		},
+		minimap = {
+			ancora_x = 4, ancora_y = 4,
+			sx = 360, sy = 360,
+			bsx = 46, bsy = 46,
+		},
+	},	
 }
+
+
 
 -- Calcola automaticamente ancora_x del buildmenu subito a destra dell'ordermenu
 for _, p in pairs(Presets) do

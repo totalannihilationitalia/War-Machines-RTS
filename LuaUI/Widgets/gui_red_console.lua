@@ -12,7 +12,8 @@ function widget:GetInfo()
 end
 
 -- 08/04/2026 -- modificato da molix, eliminato il fattore "scaling" per rendere più nitide le immagini. Utilizzati background images. 
-
+-- 03/12/2026 -- aggiunto scaling preconfigurato
+local UIPresets = VFS.Include("LuaUI/Configs/wmrts_ui_presets.lua")
 local NeededFrameworkVersion = 8
 local CanvasX,CanvasY = 1280,734 --resolution in which the widget was made (for 1:1 size)
 --1272,734 == 1280,768 windowed
@@ -117,61 +118,14 @@ local function RedUIchecks()
 	return true
 end
 
---[[
-local function AutoResizeObjects() --autoresize v2
-	if (LastAutoResizeX==nil) then
-		LastAutoResizeX = CanvasX
-		LastAutoResizeY = CanvasY
-	end
-	local lx,ly = LastAutoResizeX,LastAutoResizeY
-	local vsx,vsy = Screen.vsx,Screen.vsy
-	if ((lx ~= vsx) or (ly ~= vsy)) then
-		local objects = GetWidgetObjects(widget)
-		local scale = vsy/ly
-		local skippedobjects = {}
-		for i=1,#objects do
-			local o = objects[i]
-			local adjust = 0
-			if ((o.movableslaves) and (#o.movableslaves > 0)) then
-				adjust = (o.px*scale+o.sx*scale)-vsx
-				if (((o.px+o.sx)-lx) == 0) then
-					o._moveduetoresize = true
-				end
-			end
-			if (o.px) then o.px = o.px * scale end
-			if (o.py) then o.py = o.py * scale end
-			if (o.sx) then o.sx = o.sx * scale end
-			if (o.sy) then o.sy = o.sy * scale end
-			if (o.fontsize) then o.fontsize = o.fontsize * scale end
-			if (adjust > 0) then
-				o._moveduetoresize = true
-				o.px = o.px - adjust
-				for j=1,#o.movableslaves do
-					local s = o.movableslaves[j]
-					s.px = s.px - adjust/scale
-				end
-			elseif ((adjust < 0) and o._moveduetoresize) then
-				o._moveduetoresize = nil
-				o.px = o.px - adjust
-				for j=1,#o.movableslaves do
-					local s = o.movableslaves[j]
-					s.px = s.px - adjust/scale
-				end
-			end
-		end
-		LastAutoResizeX,LastAutoResizeY = vsx,vsy
-	end
-end
-]]--
-
-local function AutoResizeObjects()
+local function AutoResizeObjects(force)
 	if (LastAutoResizeX==nil) then
 		LastAutoResizeX = CanvasX
 		LastAutoResizeY = CanvasY
 	end
 	local vsx,vsy = Screen.vsx,Screen.vsy
 	
-	if ((LastAutoResizeX ~= vsx) or (LastAutoResizeY ~= vsy)) then
+	if (force or (LastAutoResizeX ~= vsx) or (LastAutoResizeY ~= vsy)) then
 		local objects = GetWidgetObjects(widget)
 		local isSlave = {}
 		for i=1,#objects do
@@ -341,8 +295,39 @@ local function createconsole(r)
 		["background"] = background,
 		["lines"] = lines,
 		["counters"] = counters,
-		["vars"] = vars
+		["vars"] = vars,
+		["activationarea"] = activationarea
 	}
+end
+
+local function SyncConfigFromPreset(sizeName)
+	local p = (UIPresets[sizeName] or UIPresets.standard).console
+	local c = Config.console
+	c.sx = p.sx
+	c.ancora_x, c.ancora_y = p.ancora_x, p.ancora_y
+	c.fontsize, c.margin = p.fontsize, p.margin
+end
+
+local function ApplySizePreset(sizeName)
+	SyncConfigFromPreset(sizeName)
+	if console then
+		local r = Config.console
+		local bg = console.background
+		bg.sx = r.sx
+		bg.ancora_x, bg.ancora_y = r.ancora_x, r.ancora_y
+		console.lines.px = bg.px + r.margin
+		console.lines.py = bg.py + r.margin
+		console.lines.fontsize = r.fontsize
+		console.activationarea.sx = r.sx + r.fadedistance * 2
+		for i = 1, #console.counters do
+			local cnt = console.counters[i]
+			cnt.fontsize = r.fontsize
+			cnt.py = console.lines.py + (i - 1) * r.fontsize
+		end
+		AutoResizeObjects(true)
+		console.vars._forceupdate = true
+		console.vars.nextupdate = 0
+	end
 end
 
 local function lineColour(prevline) -- search prevline and find the final instance of a colour code
@@ -778,11 +763,11 @@ function widget:Initialize()
 	widgetHandler:EnableWidget("Red_Drawing")
 	PassedStartupCheck = RedUIchecks()
 	if (not PassedStartupCheck) then return end
-	
+	SyncConfigFromPreset(Spring.GetConfigString("WMRTS_UISize", "standard"))
 	console = createconsole(Config.console)
 	Spring.SendCommands("console 0")
 	Spring.SendCommands('inputtextgeo 0.26 0.73 0.02 0.028')
-	AutoResizeObjects()
+	AutoResizeObjects(true)
 end
 
 function widget:GameOver()
@@ -822,5 +807,12 @@ function widget:SetConfigData(data) --load config
 	if (data.Config ~= nil) then
 		Config.console.px = data.Config.console.px
 		Config.console.py = data.Config.console.py
+	end
+end
+
+function widget:TextCommand(command)
+	local size = command:match("^wmrts_uisize%s+(%S+)$")
+	if size and UIPresets[size] and PassedStartupCheck then
+		ApplySizePreset(size)
 	end
 end

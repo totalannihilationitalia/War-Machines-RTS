@@ -14,8 +14,9 @@ end
 -- rev1 = 	13/07/2026	Molix, eliminato autoresize
 --						Modificati pulsanti move e scale
 --						Aggiunti pulsanti: reset minimap scale e pulsanti on/off camera 1, 2 e 3 (pip widget)
+-- 03/12/2026	aggunto zoon preconfigurato
 
-
+local UIPresets = VFS.Include("LuaUI/Configs/wmrts_ui_presets.lua")
 local rescalevalue = 1
 local buttonScale = 1
 local NeededFrameworkVersion = 8
@@ -100,6 +101,45 @@ local function RedUIchecks()
 	return true
 end
 
+local function SyncConfigFromPreset(sizeName)
+	local p = (UIPresets[sizeName] or UIPresets.standard).minimap
+	local c = Config.minimap
+	c.ancora_x, c.ancora_y = p.ancora_x, p.ancora_y
+	c.px, c.py = p.ancora_x, p.ancora_y
+	c.sx, c.sy = p.sx, p.sy
+	c.bsx, c.bsy = p.bsx, p.bsy
+end
+
+local function ApplyMinimapGeometryFromConfig()
+	if not rMinimap then return end
+	local c = Config.minimap
+	local px, py = c.ancora_x, c.ancora_y
+	local sx, sy = c.sx, c.sy
+	local bsx, bsy = c.bsx, c.bsy
+	local bsize_x, bsize_y = bsx * buttonScale, bsy * buttonScale
+	local localOffset = bsx - bsize_x
+	local rsize = math.floor(bsy * 0.15)
+
+	rMinimap.px, rMinimap.py, rMinimap.sx, rMinimap.sy = px, py, sx, sy
+
+	local btns = {
+		{b = rResizeButton,   x = px + sx - bsx},
+		{b = rMoveButton,     x = px + sx - bsx * 2 + 1 + localOffset},
+		{b = rResetButton,    x = px + sx - bsx * 3 + 2 + localOffset},
+		{b = rcamerabutton_3, x = px + sx - bsx * 4 + 3 + localOffset},
+		{b = rcamerabutton_2, x = px + sx - bsx * 5 + 4 + localOffset},
+		{b = rcamerabutton_1, x = px + sx - bsx * 6 + 5 + localOffset},
+	}
+	for _, item in ipairs(btns) do
+		item.b.px = item.x
+		item.b.py = py + sy - 1
+		item.b.sx = bsize_x
+		item.b.sy = bsize_y
+		item.b.roundedsize = rsize
+	end
+	sceduleMinimapGeometry = true
+end
+
 local function createminimap(r)
 		
 	local minimap = {"rectangle",
@@ -182,46 +222,15 @@ local function createminimap(r)
 		},
 		
 		-- Gestione click nativa del framework (tasto 1 = sinistro)
-		mouseclick = {
-			{1, function(mx, my, self)
-				local default_px = Config.minimap.ancora_x or 5
-				local default_py = Config.minimap.ancora_y or 5
-				local default_sx = Config.minimap.sx or 180
-				local default_sy = Config.minimap.sy or 180
-				local bsx = Config.minimap.bsx or 15
-				
-				minimap.px = default_px
-				minimap.py = default_py
-				minimap.sx = default_sx
-				minimap.sy = default_sy
-				
-				local localOffset = bsx - (bsx * buttonScale)
-				
-				resizebutton.px = default_px + default_sx - bsx
-				resizebutton.py = default_py + default_sy - 1
-				
-				movebutton.px = default_px + default_sx - bsx*2+1 + localOffset
-				movebutton.py = default_py + default_sy - 1
-				
-				self.px = default_px + default_sx - bsx*3+2 + localOffset
-				self.py = default_py + default_sy - 1
-				
-				camerabutton_1.px = default_px + default_sx - bsx*6+5 + localOffset
-				camerabutton_1.py = default_py + default_sy - 1
-				
-				camerabutton_2.px = default_px + default_sx - bsx*5+4 + localOffset
-				camerabutton_2.py = default_py + default_sy - 1
-
-				camerabutton_3.px = default_px + default_sx - bsx*4+3 + localOffset
-				camerabutton_3.py = default_py + default_sy - 1				
-				
-				sceduleMinimapGeometry = true
-				Spring.SendCommands("reset_camera1_state")
-				Spring.SendCommands("reset_camera2_state")				
-				Spring.SendCommands("reset_camera3_state")
-				Spring.PlaySoundFile("sounds/click.wav", 1.0, 'ui')
-			end}
-		}
+	mouseclick = {
+		{1, function(mx, my, self)
+			ApplyMinimapGeometryFromConfig()
+			Spring.SendCommands("reset_camera1_state")
+			Spring.SendCommands("reset_camera2_state")				
+			Spring.SendCommands("reset_camera3_state")
+			Spring.PlaySoundFile("sounds/click.wav", 1.0, 'ui')
+		end}
+	}
 	}
 	-- rev1: Bottone Camera 3 
 	camerabutton_3 = {"rectangle",
@@ -513,7 +522,7 @@ function widget:Initialize()
 	
 	PassedStartupCheck = RedUIchecks()
 	if (not PassedStartupCheck) then return end
-	
+	SyncConfigFromPreset(Spring.GetConfigString("WMRTS_UISize", "standard")) 
 	rMinimap = createminimap(Config.minimap)
 	
 	gl.SlaveMiniMap(true)
@@ -635,5 +644,13 @@ function widget:SetConfigData(data) --load config
 	if (data.Config ~= nil) then
 		Config.minimap.px = data.Config.minimap.px
 		Config.minimap.py = data.Config.minimap.py
+	end
+end
+
+function widget:TextCommand(command)
+	local size = command:match("^wmrts_uisize%s+(%S+)$")
+	if size and UIPresets[size] and PassedStartupCheck then
+		SyncConfigFromPreset(size)
+		ApplyMinimapGeometryFromConfig()
 	end
 end

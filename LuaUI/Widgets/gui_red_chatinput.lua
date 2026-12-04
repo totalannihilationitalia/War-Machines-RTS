@@ -11,12 +11,13 @@ function widget:GetInfo()
 	}
 end
 -- 09/04/2026 aggiunto chatinput box molix
+-- 03/01/2026 aggiunto resize preconfigurato
 --------------------------------------------------------------------------------
 -- CONFIGURAZIONE LAYOUT
 --------------------------------------------------------------------------------
 local layoutScelto = "IT"  -- "IT" per layout di tastiera Italiano, "US" per layout di tastiera Americano
 --------------------------------------------------------------------------------
-
+local UIPresets = VFS.Include("LuaUI/Configs/wmrts_ui_presets.lua")
 local isChatActive = false
 local inputString = ""
 local CanvasX, CanvasY = 1280, 734
@@ -45,8 +46,28 @@ function widget:KeyRelease(key)
 	end
 end
 
+local function SyncConfigFromPreset(sizeName)
+	local p = (UIPresets[sizeName] or UIPresets.standard).chatinput
+	local c = Config.chat
+	c.sx, c.sy = p.sx, p.sy
+	c.ancora_x, c.ancora_y = p.ancora_x, p.ancora_y
+	c.fontsize, c.margin = p.fontsize, p.margin
+	c.background_texture = p.texture
+end
+
+local function ApplySizePreset(sizeName)
+	SyncConfigFromPreset(sizeName)
+	if chatBG and chatTxt then
+		chatBG.sx = Config.chat.sx
+		chatBG.sy = Config.chat.sy
+		chatBG.texture = Config.chat.background_texture
+		chatTxt.fontsize = Config.chat.fontsize
+	end
+end
+
 function widget:Initialize()
 	if (type(WG.Red)~="table") then return end
+	SyncConfigFromPreset(Spring.GetConfigString("WMRTS_UISize", "standard"))
 	local New = WG.Red.New(widget)
 	Spring.SendCommands("inputtextgeo 0 0 0 0")
 
@@ -150,4 +171,11 @@ end
 
 function widget:Shutdown()
 	Spring.SendCommands("inputtextgeo 0.26 0.73 0.02 0.028")
+end
+
+function widget:TextCommand(command)
+	local size = command:match("^wmrts_uisize%s+(%S+)$")
+	if size and UIPresets[size] then
+		ApplySizePreset(size)
+	end
 end
