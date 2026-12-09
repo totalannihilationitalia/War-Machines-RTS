@@ -14,6 +14,7 @@ end
 --------------------------------------------------------------------------------
 -- VARIABILI MENU E GRAFICA 
 --------------------------------------------------------------------------------
+local sincronizzato_all_avvio = false				-- evita che certi widget partano di default quando invece la tabella indica il contrario. Abilitando questa opzione, tutti i widget vengono forzati (la prima partita assoluta) a seguire la tabella delle opzioni
 local vsx, vsy = widgetHandler:GetViewSizes()
 local visualsmenu_attivo = false
 
@@ -178,16 +179,6 @@ local pagine = {
       widget = "Display DPS",
     },
     {
-      tipo = "slider",
-      label = "Esempio Slider",
-      tooltip = "Regola un valore numerico trascinando la barra",
-      config = "optvisual_example_slider", default = 50,
-      min = 0, max = 100, step = 5,
-      onChange = function(val)
-        -- applica il valore dello slider
-      end,
-    },
-    {
       tipo = "select",
       label = "Teammates cursor",
       tooltip = "Visualizzazione cursori degli alleati",
@@ -201,6 +192,16 @@ local pagine = {
         end
       end,
     },
+    {
+      tipo = "slider",
+      label = "Esempio Slider",
+      tooltip = "Regola un valore numerico trascinando la barra",
+      config = "optvisual_example_slider", default = 50,
+      min = 0, max = 100, step = 5,
+      onChange = function(val)
+        -- applica il valore dello slider
+      end,
+    },	
   },
 
   -- ==================== PAGINA 2 ====================
@@ -254,6 +255,21 @@ local pulsanti_basso = {
 --------------------------------------------------------------------------------
 -- LOGICA DI CARICAMENTO, APPLICAZIONE E GEOMETRIA UNICA
 --------------------------------------------------------------------------------
+local function SyncWidgetsAtStart()		-- se 
+  for _, pagina in ipairs(pagine) do
+    for _, opt in ipairs(pagina) do
+      -- Sincronizza all'avvio solo i widget (non i comandi di Spring che gestisce già lui)
+      if opt.widget then
+        if opt.value == 0 then
+          Spring.SendCommands("luaui disablewidget " .. opt.widget)
+        else
+          Spring.SendCommands("luaui enablewidget " .. opt.widget)
+        end
+      end
+    end
+  end
+end
+
 local function LoadAllOptions()
   for _, pagina in ipairs(pagine) do
     for _, opt in ipairs(pagina) do
@@ -380,6 +396,10 @@ function widget:KeyPress(key)
 end
 
 function widget:Update()
+  if not sincronizzato_all_avvio then
+    SyncWidgetsAtStart()
+    sincronizzato_all_avvio = true
+  end
   if not visualsmenu_attivo or Spring.IsGUIHidden() then return end
   local mx, my = Spring.GetMouseState()
   hovered_rect = nil
@@ -631,4 +651,10 @@ function widget:DrawScreen()
   if WG['guishader_api'] then
     WG['guishader_api'].InsertRect(Pos_x_mainmenu, Pos_y_mainmenu, Pos_x_mainmenu + larghezza_mainmenu, Pos_y_mainmenu + altezza_mainmenu, 'WMRTS_Guishader')
   end
+end
+
+function widget:Shutdown()
+  if WG['guishader_api'] then WG['guishader_api'].RemoveRect('WMRTS_Guishader') end
+  gl.DeleteFont(font_intestazione)
+  gl.DeleteFont(font_generale)
 end
