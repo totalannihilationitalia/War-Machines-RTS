@@ -651,6 +651,7 @@ local function ResizeGrid(g, r)
 end
 
 local function ApplySizePreset(sizeName)
+	Spring.SetConfigString("WMRTS_UISize", sizeName)
 	SyncConfigFromPreset(sizeName)
 	if ordermenu and buildmenu then
 		ResizeGrid(ordermenu, Config.ordermenu)

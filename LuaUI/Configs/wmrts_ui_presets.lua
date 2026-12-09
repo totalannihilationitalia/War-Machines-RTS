@@ -32,7 +32,9 @@ local Presets = {
 		},
 		chatinput = {
 			sx = 415, sy = 22,
-			ancora_x = 7, ancora_y = 160,
+			ancora_x = 7,
+			ancora_y = 165,          -- regola questo numero per mini
+			ancora_y_livrium = 195,  -- regola questo numero per mini quando c'è Livrium
 			fontsize = 11, margin = 5,
 			texture = ":n:" .. imgDir .. "chatmenu/chatinput_bkgnd_mini.png",
 		},
@@ -78,7 +80,9 @@ local Presets = {
 		},
 		chatinput = {
 			sx = 516, sy = 25,
-			ancora_x = 7, ancora_y = 195,
+			ancora_x = 7,
+			ancora_y = 195,          -- regola questo numero per standard
+			ancora_y_livrium = 230,  -- regola questo numero per standard quando c'è Livrium
 			fontsize = 14, margin = 6,
 			texture = ":n:" .. imgDir .. "chatmenu/chatinput_bkgnd.png",
 		},
@@ -124,7 +128,9 @@ local Presets = {
 		},
 		chatinput = {
 			sx = 670, sy = 32,
-			ancora_x = 7, ancora_y = 256,
+			ancora_x = 7,
+			ancora_y = 265,          -- alza questo numero finché non supera il buildmenu
+			ancora_y_livrium = 305,  -- alza questo numero finché non supera il livrium
 			fontsize = 18, margin = 8,
 			texture = ":n:" .. imgDir .. "chatmenu/chatinput_bkgnd_maxi.png",
 		},
