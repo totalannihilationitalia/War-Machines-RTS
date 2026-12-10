@@ -37,11 +37,13 @@ local UNIT_DB = {
 	--------------------------------------------------------------------------------
 	-- UNITà CHE NON DEVONO ESSERE CONTROLLATE DALLA AI constructionmanagement (Perchè controllate SOLO dal Mission Editor, identificate come *_noai)
 	--------------------------------------------------------------------------------	
+["andch_noai"] = { type = "hovercraft", ignore = true, constructionmanagementignore = true },
 ["andhp_noai"] = { type = "building", ignore = true, constructionmanagementignore = true },
 ["andgaso_noai"] = { type = "hovercraft", ignore = true },
 ["andlipo_noai"] = { type = "hovercraft", ignore = true },
 ["andmisa_noai"] = { type = "hovercraft", ignore = true },
 ["andhart_noai"] = { type = "hovercraft", ignore = true },
+
 
 	--------------------------------------------------------------------------------
 	-- ICU

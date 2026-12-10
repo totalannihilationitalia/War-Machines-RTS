@@ -57,11 +57,12 @@ return {
 			[2] = "andgaso",
 			[3] = "andlipo",
 			[4] = "andmisa",
-			[5] = "andgaso_noai",
-			[6] = "andlipo_noai",
-			[7] = "andmisa_noai",
-			[8] = "andhart",			
-			[9] = "andhart_noai",						
+			[5] = "andhart",	
+			[6] = "andch_noai",			
+			[7] = "andgaso_noai",
+			[8] = "andlipo_noai",
+			[9] = "andmisa_noai",
+			[10] = "andhart_noai",						
 		},
 -----------------------------------------------------------
 --- Units wreckage and heaps
