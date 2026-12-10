@@ -35,6 +35,7 @@
 	-- 01/12/2026 = Road to V22 -> aggiungendo "FOB" (in corso), aggiungo variabile di debug ON/OFF
 	-- 02/12/2026 = Road to V22 -> aggiunti magazzini nei requisiti di livello
 	-- 03/12/2026 = Road to V22 -> sistemazione bug: capita che un costruttore reclama estrattore per upgrade, e contemporanemanete un altro costruttore mandato a ripararlo lo ripari mandando in stallo il sistema. Molix
+	-- 10/12/2026 = V22 -> escludo da questa AI la gestione delle unità che verranno gestite dalla wmrts_AI_mission ( nel database "WMRTS_AI_mission_db.lua" identificate con constructionmanagementignore = true)
 	
 	-- TO DO
 
@@ -44,12 +45,8 @@
 	-- ridurre il timeout nel caso i costruttori rimangano fermi per costruire giacimenti di metallo. ## -> 02/02/2025 fatto per ora lo teniamo cosi molix
 	--[[ ########################## to do
 costruire air repair
-costruire logica espansiva della base (al livello 10 e anche prima arrivi ad aver già occupato lo spazio massimo ammissibile)
 nanotower
-9) proseguire col livello 13!! verificare 
-10 ) per debug, inserire messaggio al raggiungimento del livello max!!!!!!!!!!!!!!!!!!
-
-quando il comandante va in patrol, portarlo prima al centro della base + randompos e poi  farli fare un patrol in random pos altriemnti può starsene in giro a raccogliere in patrol lontano dalla base e a tornare solo a fine raccolta
+proseguire col livello 13!! verificare 
 ########################################
 	--]]
 
@@ -693,6 +690,20 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 	--------------------------------------------------------------------------------
 	-- 3) FUNZIONI DI SUPPORTO
 	--------------------------------------------------------------------------------
+	
+-- Controlla se un'unità (per nome o per unitID) deve essere ignorata da questa AI (ad esempio le unità di missione)
+local function IsIgnoredByConstructionAI(udName)
+	local info = udName and unitDB[udName]
+	return info and info.constructionmanagementignore == true
+end
+
+local function IsUnitIgnoredByConstructionAI(uID)
+	local udID = Spring.GetUnitDefID(uID)
+	if not udID then return false end
+	local ud = UnitDefs[udID]
+	return ud and IsIgnoredByConstructionAI(ud.name)
+end	
+	
 -- Verifica se un costruttore (builderID) è in grado di raggiungere il punto di destinazione (tx, ty, tz)
 -- Restituisce: true se può raggiungerlo (o è già a portata), false se il percorso è bloccato o non valido.
 local function CanBuilderReachPos(builderID, tx, ty, tz, faction)
@@ -925,8 +936,8 @@ end
 			local udID = Spring.GetUnitDefID(uID)
 			local udName = UnitDefs[udID].name
 			
-			-- Controlla se il nome dell'unità è presente nella lista dei comandanti della fazione
-			if allowedComs[udName] then
+			-- Controlla se il nome dell'unità è presente nella lista dei comandanti della fazione --v22 e che non sia una unità di missione
+			if allowedComs[udName] and not IsIgnoredByConstructionAI(udName) then
 				return uID
 			end
 		end
@@ -1003,7 +1014,7 @@ end
 			local udID = Spring.GetUnitDefID(uID)
 			local udName = UnitDefs[udID].name
 			
-			if LIMITED_CONSTRUCTORS[udName] then         -- Controlliamo solo se fa parte della lista costruttore monitorato con un ordine di costruzione
+			if LIMITED_CONSTRUCTORS[udName] and not IsIgnoredByConstructionAI(udName) then         -- Controlliamo solo se fa parte della lista costruttore monitorato con un ordine di costruzione --v22 e che non faccia parte delle unità di missione
 				-- 1. Verifichiamo se l'unità sta effettivamente costruendo qualcosa
 				-- Spring.GetUnitIsBuilding restituisce l'ID dell'edificio se sta "lavorando"
 				local isBuildingSomething = Spring.GetUnitIsBuilding(uID)
@@ -1304,7 +1315,7 @@ local function CountUnitsInQueues(teamID, category, faction)
 		local udID = Spring.GetUnitDefID(uID)
 		local ud = UnitDefs[udID]
 		
-		if ud then
+		if ud and not IsIgnoredByConstructionAI(ud.name) then -- v22 ignoro le unità di missione
 			-- CASO A: Fabbriche (controlla la coda di produzione unità mobili)
 			if ud.isFactory then
 				local queue = Spring.GetFullBuildQueue(uID)
@@ -1571,9 +1582,11 @@ local function HandleIdleBuildersBehaviour(teamID, faction, idleBuilders, factor
 		local cmd = Spring.GetUnitCommands(uID, 1)
 		if cmd and #cmd > 0 and (cmd[1].id == CMD.REPAIR or cmd[1].id == CMD.RECLAIM) then
 			local udName = UnitDefs[Spring.GetUnitDefID(uID)].name
-			local tier = GetBuilderTier(udName, faction)
-			if tier == "T1" then activeT1 = activeT1 + 1
-			elseif tier == "T2" then activeT2 = activeT2 + 1 end
+			if not IsIgnoredByConstructionAI(udName) then		--v22 aggiungo esclusione delle unità di missione
+				local tier = GetBuilderTier(udName, faction)
+				if tier == "T1" then activeT1 = activeT1 + 1
+				elseif tier == "T2" then activeT2 = activeT2 + 1 end
+			end
 		end
 	end
 
@@ -2092,7 +2105,7 @@ local COMMANDER_BEHAVIOURS = {
 
 		CheckStuckBuilders(teamID, n) -- Chiama la funzione di controllo costruttori bloccati
 		SyncUpgradeMexList(teamID)	  -- Chiama la funzione per aggiornare tabella di stato degli estrattori T1 (sono in fase di upgrade o no? nel caso da chi?)
-
+--[[
 		if not teamBasePos[teamID] then
 			local units = Spring.GetTeamUnits(teamID)
 			if units and #units > 0 then
@@ -2102,7 +2115,24 @@ local COMMANDER_BEHAVIOURS = {
 				return -- Ora esce SOLO da ProcessAITeam, non blocca le altre AI!
 			end
 		end
-
+]]--
+		--- v22 ignoro le unità di missione
+		if not teamBasePos[teamID] then
+			local units = Spring.GetTeamUnits(teamID)
+			if units and #units > 0 then
+				for _, uID in ipairs(units) do
+					if not IsUnitIgnoredByConstructionAI(uID) then
+						local x, y, z = Spring.GetUnitPosition(uID)
+						teamBasePos[teamID] = {x = x, y = y, z = z}
+						break
+					end
+				end
+			end
+			if not teamBasePos[teamID] then
+				return -- Ora esce SOLO da ProcessAITeam, non blocca le altre AI!
+			end
+		end
+		---
 		local currentLvl = teamLevels[teamID]
 
 		------------------------------------------------------------------------
@@ -2174,7 +2204,7 @@ local COMMANDER_BEHAVIOURS = {
 
 		for _, uID in ipairs(teamUnits) do
 			local ud = UnitDefs[Spring.GetUnitDefID(uID)]
-			if ud then
+			if ud and not IsIgnoredByConstructionAI(ud.name) then	-- V22 add ignoro le unità delle missioni
 				if ud.isFactory then
 					table.insert(factories, uID)
 				elseif uID ~= comID and (not ud.isImmobile) and (ud.canBuild or ud.isBuilder) and ud.buildOptions and (#ud.buildOptions > 0) then
@@ -2261,7 +2291,7 @@ local COMMANDER_BEHAVIOURS = {
 											}			
 											-- Se qualche altro builder lo stava già riparando da prima, fermalo
 											for _, uID in ipairs(teamUnits) do
-												if uID ~= bID then
+												if uID ~= bID and not IsUnitIgnoredByConstructionAI(uID) then	-- v22 ignoro le unità di missione
 													local uCmds = Spring.GetUnitCommands(uID, 1)
 													if uCmds and #uCmds > 0 and uCmds[1].id == CMD.REPAIR and uCmds[1].params and uCmds[1].params[1] == targetUpgradeMexID then
 														Spring.GiveOrderToUnit(uID, CMD.STOP, {}, {})
@@ -2393,7 +2423,7 @@ local COMMANDER_BEHAVIOURS = {
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam)	-- callin unità creata
 	-- gestione degli estrattori per aggiungerli nella tabella "listupgrmetexT1" quando creati
 		local ud = UnitDefs[unitDefID]
-		if ud and MEX_T1_NAMES[ud.name] then
+		if ud and MEX_T1_NAMES[ud.name] and not IsIgnoredByConstructionAI(ud.name) then	-- v22 aggiungo ignora unità di missione
 			if not listupgrmetexT1[unitTeam] then
 				listupgrmetexT1[unitTeam] = {}
 			end

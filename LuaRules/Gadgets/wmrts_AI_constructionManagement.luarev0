@@ -32,6 +32,9 @@
 	-- 20/11/2026 = road to V21 - Implementato impiego di costruttori idle, ora, tramite le configurazioni, è possibile scegliere quanti costruttori andranno ad aiutare le costruzioni piuttosto che rimanere idle
 	-- 24/11/2026 = separato builderBehaviour in builderBehaviourT1 e builderBehaviourT2 cosi posso assegnare un comportamento differente ai builder di Tech differente
 	-- 25/11/2026 = V21 - Risolto piccolo bug, ora i costruttori vengono chiamati correttamente da HandleIdleBuildersBehaviour. Sono inoltre divisi T1 e T2 ed eseguono ordini singoli o in tabella (vedere builderBehaviourT1 o T2)
+	-- 01/12/2026 = Road to V22 -> aggiungendo "FOB" (in corso), aggiungo variabile di debug ON/OFF
+	-- 02/12/2026 = Road to V22 -> aggiunti magazzini nei requisiti di livello
+	-- 03/12/2026 = Road to V22 -> sistemazione bug: capita che un costruttore reclama estrattore per upgrade, e contemporanemanete un altro costruttore mandato a ripararlo lo ripari mandando in stallo il sistema. Molix
 	
 	-- TO DO
 
@@ -52,6 +55,7 @@ quando il comandante va in patrol, portarlo prima al centro della base + randomp
 
 	if (not gadgetHandler:IsSyncedCode()) then return end
 
+	local attivadebug = false
 	--------------------------------------------------------------------------------
 	-- 1) DATABASE E CONFIGURAZIONE
 	--------------------------------------------------------------------------------
@@ -301,11 +305,12 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			onlyStructureHelp = true,				
 			requisiti = {
 				{cat = "CAT_CONSTRUCTORS_T1", 	count = 4},
-				{cat = "CAT_ENERGY_T1",         count = 3},						
+				{cat = "CAT_ENERGY_T1",         count = 4},						
 				{cat = "CAT_FACTORY_T1",        count = 2}, 				
 				{cat = "CAT_LASER_T1", 			count = 1},		
 				{cat = "CAT_AA_T1", 			count = 1},					
 				{cat = "CAT_MEX_T1",            count = 4},				
+				{cat = "CAT_ESTORAGE_T1",       count = 1},					
 			} 	-- end requisiti di livello
 		},		-- end livello  [n]
 		[2] = {													-- reminder: aggiorna anche le costruzioni di livello corrispondente nel gadget military
@@ -321,6 +326,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 			requisiti = {		
 				{cat = "CAT_CONSTRUCTORS_T1", 	count = 5},		
 				{cat = "CAT_ENERGY_T1_2",       count = 2},
+				{cat = "CAT_MSTORAGE_T1",       count = 1},
 				{cat = "CAT_FACTORY_T1", 		count = 3},
 	            {cat = "CAT_MEX_T1",            count = 4},	
 				{cat = "CAT_LASER_T1", 			count = 2},		
@@ -556,6 +562,63 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 		}		-- end livello  [n]				
 	}
 
+--------------------------------------------------------------------------------
+	-- CONFIGURAZIONE FOB (Forward Operating Base / Avamposti avanzati)
+	--------------------------------------------------------------------------------
+	local FOB_CONFIG = {
+		minLevel        = 6,    -- Livello tecnologico minimo dell'AI per iniziare a creare e mantenere le FOB.
+		                         -- Se l'AI scende sotto questo livello (es. reset a 0 per attacco subito),
+		                         -- le FOB vengono messe in pausa finché non ritorna a questo livello.
+		maxFOBs         = 4,     -- Numero massimo assoluto di FOB che ogni team AI può possedere contemporaneamente.
+		fobRadius       = 550,   -- Raggio (in elmos) attorno al centro della FOB entro cui vengono costruite
+		                         -- tutte le difese (torrette, scudi, AA) e cercati eventuali altri estrattori.
+		minDistFromBase = 2000,  -- Distanza minima dal centro della base principale (teamBasePos) per fondare una FOB.
+		                         -- Se lo imposti a nil, userà automaticamente (raggioDinamicoFactory + 700).
+		minDistBetween  = 800,  -- Distanza minima tra il centro di una FOB e quello delle altre FOB già esistenti,
+		                         -- così l'AI non fonda due avamposti attaccati sullo stesso gruppo di risorse.
+		patrolOffset    = 200,   -- Ampiezza (in elmos) del percorso di pattuglia attorno al centro della FOB
+		                         -- quando i costruttori hanno finito i lavori.
+		buildSpacing    = 130,   -- Distanza minima di sicurezza tra una struttura e l'altra dentro la FOB
+		                         -- (più stretta dei 190 della base principale, così ci stanno più torrette).
+		metalSpacing    = 120,   -- Distanza minima da mantenere dai giacimenti di metallo quando si costruiscono
+		                         -- torrette o scudi (per non tappare gli spot degli estrattori).
+	}
+
+	-- 3 Formazioni possibili per le FOB. Quando nasce una nuova FOB ne viene sorteggiata una a caso (1, 2 o 3).
+	-- L'ordine in tabella è anche l'ordine di priorità di costruzione/ricostruzione:
+	-- prima costruisce le voci in alto, poi scende verso il basso.
+	-- ATTENZIONE: tutte le categorie usate qui devono esistere in ICU, NFA e AND dentro CATEGORY_TO_UNIT.
+	local OUTPOST_BUILD_ORDERS = {
+		[1] = {			-- variante #1 FOB
+			{ cat = "CAT_LASER_T1_2", count = 2 }, -- 2 torrette laser T1 (costruite dal builder T1)
+			{ cat = "CAT_ENERGY_T1_2", count = 2 }, -- 2 centrali T1 avanzato per autosostenersi
+			{ cat = "CAT_AA_T1",    count = 3 }, -- 1 antiaerea T1 (costruita dal builder T1)
+			{ cat = "CAT_MEX_T2",   count = 4 }, -- fino a 3 estrattori T2 nel raggio FOB (costruiti dal T2; se ci sono meno spot non blocca)
+			{ cat = "CAT_SHIELD",   count = 1 }, -- 1 scudo (costruito dal T2)
+			{ cat = "CAT_LASER_T2", count = 2 }, -- 2 torrette pesanti T2 (costruite dal T2)
+			{ cat = "CAT_AA_T2",    count = 3 }, -- 2 antiaeree T2 (costruite dal T2)
+		},
+		[2] = {			-- variante #2 FOB
+			{ cat = "CAT_LASER_T2",  count = 3 },
+			{ cat = "CAT_ENERGY_T1_2", count = 2 }, -- 2 centrali T1 avanzato per autosostenersi			
+			{ cat = "CAT_MEX_T2",    count = 4 },
+			{ cat = "CAT_LASER_T1_2",  count = 2 },
+			{ cat = "CAT_AA_T2",     count = 1 },
+			{ cat = "CAT_SHIELD",    count = 1 },
+			{ cat = "CAT_CANNON_T2", count = 1 }, 
+			{ cat = "CAT_LASER_T2",  count = 2 },
+		},
+		[3] = {			-- variante #3 FOB
+			{ cat = "CAT_AA_T1",    count = 2 },
+			{ cat = "CAT_ENERGY_T1_2", count = 2 }, -- 2 centrali T1 avanzato per autosostenersi			
+			{ cat = "CAT_LASER_T1_2", count = 4 },
+			{ cat = "CAT_MEX_T2",   count = 4 },
+			{ cat = "CAT_SHIELD",   count = 1 },
+			{ cat = "CAT_AA_T2",    count = 2 },
+			{ cat = "CAT_LASER_T2", count = 2 },
+		},
+	}
+
 	-- inserimento manuale degli spot di metallo per ogni mappa, utilizzare widget: WMRTS_Maker_exportMetal.lua (comando /exportmetal in chat)
 	local MANUAL_MAP_DATA = {
 		["Akilon"] 					= { {x = 671, z = 586}, {x = 892, z = 723}, {x = 1932, z = 728}, {x = 680, z = 826}, {x = 2062, z = 917}, {x = 1835, z = 948}, {x = 5006, z = 1230}, {x = 5225, z = 1318}, {x = 5001, z = 1467}, {x = 676, z = 1503}, {x = 2625, z = 1552}, {x = 458, z = 1592}, {x = 2854, z = 1700}, {x = 685, z = 1739}, {x = 2637, z = 1785}, {x = 3972, z = 2253}, {x = 7318, z = 2429}, {x = 7094, z = 2582}, {x = 7309, z = 2665}, {x = 963, z = 2872}, {x = 753, z = 2976}, {x = 976, z = 3112}, {x = 5826, z = 3172}, {x = 4427, z = 3250}, {x = 5618, z = 3275}, {x = 5835, z = 3412}, {x = 2852, z = 3593}, {x = 7490, z = 3754}, {x = 7712, z = 3840}, {x = 7482, z = 3987}, {x = 709, z = 4204}, {x = 480, z = 4352}, {x = 701, z = 4437}, {x = 5339, z = 4598}, {x = 2356, z = 4779}, {x = 2573, z = 4916}, {x = 3764, z = 4941}, {x = 2365, z = 5020}, {x = 7216, z = 5080}, {x = 7438, z = 5215}, {x = 7228, z = 5320}, {x = 882, z = 5526}, {x = 1097, z = 5609}, {x = 873, z = 5762}, {x = 4082, z = 6077}, {x = 5554, z = 6406}, {x = 7506, z = 6452}, {x = 5337, z = 6491}, {x = 7733, z = 6600}, {x = 5566, z = 6639}, {x = 7515, z = 6688}, {x = 3190, z = 6724}, {x = 2966, z = 6873}, {x = 3185, z = 6961}, {x = 6432, z = 7168}, {x = 6204, z = 7198}, {x = 7512, z = 7365}, {x = 6333, z = 7384}, {x = 7299, z = 7468}, {x = 7520, z = 7606} },
@@ -585,7 +648,7 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 		["The Rock"] 				= { {x = 5131, z = 119}, {x = 10044, z = 129}, {x = 3159, z = 228}, {x = 3793, z = 214}, {x = 4790, z = 234}, {x = 8380, z = 257}, {x = 9824, z = 264}, {x = 10032, z = 371}, {x = 767, z = 558}, {x = 6286, z = 559}, {x = 996, z = 588}, {x = 5752, z = 581}, {x = 8379, z = 630}, {x = 4134, z = 657}, {x = 866, z = 776}, {x = 5899, z = 786}, {x = 10022, z = 819}, {x = 4008, z = 844}, {x = 2384, z = 824}, {x = 4232, z = 878}, {x = 7383, z = 942}, {x = 9896, z = 1004}, {x = 10120, z = 1038}, {x = 5230, z = 1337}, {x = 6723, z = 1361}, {x = 5704, z = 1365}, {x = 4736, z = 1656}, {x = 5726, z = 1738}, {x = 7705, z = 1856}, {x = 360, z = 1882}, {x = 7110, z = 1905}, {x = 9884, z = 1912}, {x = 10094, z = 2016}, {x = 488, z = 2074}, {x = 264, z = 2104}, {x = 9872, z = 2152}, {x = 5812, z = 2459}, {x = 7027, z = 2486}, {x = 8665, z = 2502}, {x = 835, z = 2742}, {x = 9872, z = 2744}, {x = 10094, z = 2879}, {x = 9884, z = 2984}, {x = 8600, z = 3098}, {x = 3891, z = 3111}, {x = 6668, z = 3112}, {x = 2093, z = 3136}, {x = 2929, z = 3192}, {x = 1884, z = 3240}, {x = 2103, z = 3379}, {x = 7018, z = 3557}, {x = 5518, z = 3606}, {x = 8216, z = 3653}, {x = 9794, z = 3761}, {x = 246, z = 3834}, {x = 10068, z = 3829}, {x = 6230, z = 3896}, {x = 462, z = 3971}, {x = 5170, z = 4024}, {x = 4010, z = 4296}, {x = 4664, z = 4360}, {x = 2024, z = 4538}, {x = 3221, z = 4634}, {x = 8136, z = 4812}, {x = 8355, z = 4952}, {x = 7310, z = 4999}, {x = 8146, z = 5056}, {x = 6348, z = 5080}, {x = 1792, z = 5131}, {x = 355, z = 5208}, {x = 3426, z = 5274}, {x = 145, z = 5312}, {x = 368, z = 5448}, {x = 9404, z = 5449}, {x = 1574, z = 5689}, {x = 3212, z = 5705}, {x = 4427, z = 5732}, {x = 368, z = 6040}, {x = 9976, z = 6088}, {x = 9752, z = 6117}, {x = 145, z = 6175}, {x = 355, z = 6280}, {x = 9880, z = 6309}, {x = 3128, z = 6339}, {x = 2639, z = 6358}, {x = 4513, z = 6453}, {x = 5504, z = 6536}, {x = 3516, z = 6830}, {x = 4536, z = 6826}, {x = 5009, z = 6854}, {x = 119, z = 7153}, {x = 344, z = 7187}, {x = 2856, z = 7249}, {x = 6007, z = 7313}, {x = 6232, z = 7347}, {x = 218, z = 7372}, {x = 4340, z = 7405}, {x = 7856, z = 7368}, {x = 9373, z = 7416}, {x = 6105, z = 7534}, {x = 1860, z = 7561}, {x = 9243, z = 7603}, {x = 4488, z = 7610}, {x = 3953, z = 7632}, {x = 9472, z = 7633}, {x = 207, z = 7820}, {x = 415, z = 7927}, {x = 1859, z = 7934}, {x = 5450, z = 7957}, {x = 7080, z = 7963}, {x = 6446, z = 7977}, {x = 195, z = 8062}, {x = 5108, z = 8072} },
 	    ["Titan"] 					= { {x = 1512, z = 305}, {x = 7730, z = 294}, {x = 1376, z = 248}, {x = 7851, z = 228}, {x = 448, z = 677}, {x = 8735, z = 710}, {x = 312, z = 721}, {x = 8840, z = 712}, {x = 8610, z = 776}, {x = 3648, z = 872}, {x = 3776, z = 1174}, {x = 8465, z = 1865}, {x = 846, z = 1912}, {x = 8600, z = 1912}, {x = 8344, z = 1920}, {x = 704, z = 1960}, {x = 3576, z = 2165}, {x = 5640, z = 2165}, {x = 4041, z = 2803}, {x = 4182, z = 2728}, {x = 5071, z = 2787}, {x = 5204, z = 2723}, {x = 3400, z = 2744}, {x = 5816, z = 2744}, {x = 865, z = 2770}, {x = 8350, z = 2770}, {x = 4615, z = 3086}, {x = 4108, z = 3339}, {x = 5143, z = 3358}, {x = 8374, z = 3331}, {x = 865, z = 3373}, {x = 5803, z = 3369}, {x = 3968, z = 3380}, {x = 3400, z = 3400}, {x = 5008, z = 3419}, {x = 3576, z = 3978}, {x = 5640, z = 3978}, {x = 793, z = 4281}, {x = 934, z = 4225}, {x = 8376, z = 4288}, {x = 8608, z = 4248}, {x = 5439, z = 4969}, {x = 5568, z = 5272}, {x = 8555, z = 5391}, {x = 8699, z = 5339}, {x = 543, z = 5437}, {x = 397, z = 5397}, {x = 472, z = 5536}, {x = 7738, z = 5847}, {x = 1473, z = 5888}, {x = 7857, z = 5870}, {x = 7624, z = 5912}, {x = 1336, z = 5936} },
 		["Tropical"] 				= { {x = 6402, z = 1641}, {x = 2872, z = 1706}, {x = 2087, z = 1815}, {x = 3466, z = 1819}, {x = 5776, z = 1791}, {x = 3332, z = 1788}, {x = 5890, z = 1773}, {x = 1946, z = 1860}, {x = 5701, z = 1930}, {x = 7229, z = 2044}, {x = 3528, z = 1960}, {x = 7360, z = 2080}, {x = 7115, z = 2120}, {x = 5544, z = 2293}, {x = 3683, z = 2342}, {x = 4604, z = 2520}, {x = 3306, z = 2733}, {x = 2329, z = 2976}, {x = 6039, z = 2940}, {x = 7115, z = 3014}, {x = 2192, z = 3024}, {x = 7240, z = 3032}, {x = 6984, z = 3072}, {x = 5022, z = 3601}, {x = 4096, z = 3608}, {x = 4034, z = 3948}, {x = 6400, z = 4008}, {x = 3191, z = 4124}, {x = 5711, z = 4186}, {x = 5601, z = 4376}, {x = 3467, z = 4400}, {x = 2760, z = 4437}, {x = 6208, z = 4565}, {x = 5829, z = 4696}, {x = 2888, z = 4734}, {x = 3268, z = 4873}, {x = 4813, z = 5007}, {x = 4081, z = 5153}, {x = 4438, z = 5078}, {x = 4710, z = 5131}, {x = 3937, z = 5110}, {x = 4844, z = 5178}, {x = 4526, z = 5385}, {x = 5621, z = 5432}, {x = 5997, z = 5560}, {x = 3066, z = 5592}, {x = 2691, z = 5725}, {x = 6126, z = 5863}, {x = 5423, z = 5900}, {x = 3307, z = 5940}, {x = 3198, z = 6123}, {x = 5700, z = 6179}, {x = 4121, z = 6244}, {x = 2512, z = 6304}, {x = 4088, z = 6835}, {x = 5151, z = 6847}, {x = 2095, z = 7141}, {x = 6805, z = 7141}, {x = 1950, z = 7093}, {x = 6953, z = 7081}, {x = 3299, z = 7432}, {x = 6007, z = 7603}, {x = 4604, z = 7720}, {x = 3683, z = 7897}, {x = 5544, z = 7946}, {x = 2019, z = 8201}, {x = 7209, z = 8196}, {x = 1878, z = 8149}, {x = 7347, z = 8143}, {x = 3490, z = 8333}, {x = 5732, z = 8353}, {x = 3413, z = 8475}, {x = 4524, z = 8424}, {x = 5837, z = 8461}, {x = 3528, z = 8500}, {x = 5701, z = 8517}, {x = 2872, z = 8533}, {x = 6402, z = 8598} },
-		["TMA-2026"] 				= { {x = 5584, z = 2177}, {x = 5370, z = 2287}, {x = 5595, z = 2421}, {x = 3584, z = 2736}, {x = 3797, z = 2843}, {x = 7874, z = 2870}, {x = 3572, z = 2976}, {x = 7649, z = 3019}, {x = 7866, z = 3104}, {x = 9487, z = 3602}, {x = 9704, z = 3684}, {x = 9474, z = 3835}, {x = 4586, z = 4222}, {x = 6277, z = 4267}, {x = 4362, z = 4355}, {x = 6504, z = 4418}, {x = 4575, z = 4462}, {x = 6283, z = 4506}, {x = 2831, z = 5068}, {x = 3048, z = 5203}, {x = 2840, z = 5311}, {x = 8455, z = 5374}, {x = 8674, z = 5509}, {x = 8464, z = 5616}, {x = 9859, z = 5766}, {x = 4713, z = 5912}, {x = 10071, z = 5904}, {x = 4941, z = 5938}, {x = 9868, z = 6010}, {x = 4810, z = 6128}, {x = 6622, z = 6274}, {x = 6493, z = 6464}, {x = 6717, z = 6499}, {x = 2052, z = 7234}, {x = 9867, z = 7296}, {x = 2262, z = 7339}, {x = 4338, z = 7358}, {x = 4136, z = 7457}, {x = 7699, z = 7460}, {x = 2043, z = 7472}, {x = 9730, z = 7485}, {x = 9963, z = 7517}, {x = 7922, z = 7597}, {x = 4350, z = 7597}, {x = 7712, z = 7699}, {x = 6101, z = 7871}, {x = 5880, z = 7956}, {x = 6109, z = 8108}, {x = 4393, z = 9389}, {x = 4168, z = 9424}, {x = 7531, z = 9462}, {x = 7325, z = 9567}, {x = 4329, z = 9604}, {x = 7543, z = 9706} },		
+		["TMA-2026"] 				= { {x = 5584, z = 2177}, {x = 5370, z = 2287}, {x = 5595, z = 2421}, {x = 3584, z = 2736}, {x = 3797, z = 2843}, {x = 7874, z = 2870}, {x = 3572, z = 2976}, {x = 7649, z = 3019}, {x = 7866, z = 3104}, {x = 9487, z = 3602}, {x = 9704, z = 3684}, {x = 9474, z = 3835}, {x = 4586, z = 4222}, {x = 6277, z = 4267}, {x = 4362, z = 4355}, {x = 6504, z = 4418}, {x = 4575, z = 4462}, {x = 6283, z = 4506}, {x = 2831, z = 5068}, {x = 3048, z = 5203}, {x = 2840, z = 5311}, {x = 8455, z = 5374}, {x = 8674, z = 5509}, {x = 8464, z = 5616}, {x = 9859, z = 5766}, {x = 4713, z = 5912}, {x = 10071, z = 5904}, {x = 4941, z = 5938}, {x = 9868, z = 6010}, {x = 4810, z = 6128}, {x = 6622, z = 6274}, {x = 6493, z = 6464}, {x = 6717, z = 6499}, {x = 2052, z = 7234}, {x = 9867, z = 7296}, {x = 2262, z = 7339}, {x = 4338, z = 7358}, {x = 4136, z = 7457}, {x = 7699, z = 7460}, {x = 2043, z = 7472}, {x = 9730, z = 7485}, {x = 9963, z = 7517}, {x = 7922, z = 7597}, {x = 4350, z = 7597}, {x = 7712, z = 7699}, {x = 6101, z = 7871}, {x = 5880, z = 7956}, {x = 6109, z = 8108}, {x = 4393, z = 9389}, {x = 4168, z = 9424}, {x = 7531, z = 9462}, {x = 7325, z = 9567}, {x = 4329, z = 9604}, {x = 7543, z = 9706} },
 		["Throne"] 					= { {x = 5136, z = 905}, {x = 5356, z = 1043}, {x = 5144, z = 1146}, {x = 6377, z = 1572}, {x = 7338, z = 1925}, {x = 10256, z = 2024}, {x = 4653, z = 2081}, {x = 8373, z = 2163}, {x = 10034, z = 2158}, {x = 10245, z = 2264}, {x = 5650, z = 2406}, {x = 5433, z = 2491}, {x = 5662, z = 2639}, {x = 3464, z = 2881}, {x = 1507, z = 2886}, {x = 6528, z = 2936}, {x = 1729, z = 3018}, {x = 1520, z = 3124}, {x = 4968, z = 3448}, {x = 7769, z = 3453}, {x = 9859, z = 3640}, {x = 6763, z = 3949}, {x = 6973, z = 4054}, {x = 6755, z = 4190}, {x = 4231, z = 4332}, {x = 9235, z = 4334}, {x = 1720, z = 4371}, {x = 9368, z = 4522}, {x = 9141, z = 4558}, {x = 6184, z = 4682}, {x = 10268, z = 4736}, {x = 3533, z = 4876}, {x = 2530, z = 5032}, {x = 2662, z = 5218}, {x = 2432, z = 5252}, {x = 5174, z = 5241}, {x = 7284, z = 5312}, {x = 6305, z = 5543}, {x = 10450, z = 5597}, {x = 6097, z = 5644}, {x = 8836, z = 5643}, {x = 4342, z = 5670}, {x = 4552, z = 5774}, {x = 6317, z = 5782}, {x = 4332, z = 5912}, {x = 1896, z = 5946}, {x = 7208, z = 6120}, {x = 5272, z = 6250}, {x = 3463, z = 6315}, {x = 6137, z = 6718}, {x = 8503, z = 6774}, {x = 11198, z = 6824}, {x = 10441, z = 6916}, {x = 11415, z = 6910}, {x = 11189, z = 7059}, {x = 7088, z = 7387}, {x = 7315, z = 7536}, {x = 4388, z = 7561}, {x = 7098, z = 7618}, {x = 1072, z = 7657}, {x = 856, z = 7744}, {x = 1079, z = 7892}, {x = 9797, z = 8040}, {x = 8612, z = 8059}, {x = 8831, z = 8196}, {x = 6136, z = 8203}, {x = 8621, z = 8300}, {x = 7412, z = 8343}, {x = 2603, z = 8472}, {x = 4595, z = 8664}, {x = 4465, z = 8855}, {x = 4690, z = 8888}, {x = 9451, z = 9108}, {x = 3815, z = 9825}, {x = 7801, z = 9961}, {x = 6117, z = 10222}, {x = 9117, z = 10764}, {x = 8888, z = 10912}, {x = 4511, z = 10974}, {x = 9107, z = 10995}, {x = 4740, z = 11004}, {x = 4610, z = 11192} },
 		["Zoty Outpost"] 			= { {x = 2241, z = 675}, {x = 492, z = 1206}, {x = 1918, z = 1285}, {x = 844, z = 1942}, {x = 1328, z = 2341}, {x = 661, z = 2387}, {x = 2108, z = 2422} },
 	}
@@ -600,6 +663,27 @@ fattoreVariazioneRaggio|Strutture|Fabbriche|AI_RaggioDifesa
 	local metalSpots = {}
 	local scanDone = false
 	local commanderCurrentBehaviour = {} 							-- comportamento del comandante
+	local teamFOBs = {}												-- Tabella che memorizza tutte le FOB attive di ogni team AI tra un ciclo e l'altro. verrà cosi compilata:
+																																	-- teamFOBs[teamID] = {
+																																	--     [1] = {
+																																	--         pos         = { x = ..., y = ..., z = ... }, -- Coordinate del centro della FOB (lo spot iniziale)
+																																	--         radius      = 550,                           -- Raggio operativo della FOB
+																																	--         formationID = 1,                             -- Indice della formazione scelta (1, 2 o 3)
+																																	--         builderT1   = unitID o nil,                  -- ID del costruttore T1 assegnato a questa FOB
+																																	--         builderT2   = unitID o nil,                  -- ID del costruttore T2 assegnato a questa FOB
+																																	--     },
+																																	--     [2] = { ... }
+																																	-- }	
+	local listupgrmetexT1 = {} 	-- [teamID][mexUnitID] = { isupgrading = false, builderID = nil } -- questa tabella indica quali estrattori sono in fase di upgrade e da chi (serve ad evitare che un costruttore reclami mentre un altro lo ripari, mandando in stallo il lavoro
+	-- Lookup veloce di tutti i nomi degli estrattori T1 presenti nelle fazioni
+	local MEX_T1_NAMES = {}		-- creiamo una tabello con l'elenco dei nomi degli estrasttori di primo livello (compilata con il seguente ciclo for). Vengono inclusi tutti gli estrttori della categoria "CAT_MEX_T1" 
+	for _, factionData in pairs(CATEGORY_TO_UNIT) do
+		if factionData["CAT_MEX_T1"] then
+			for _, name in ipairs(factionData["CAT_MEX_T1"]) do
+				MEX_T1_NAMES[name] = true
+			end
+		end
+	end
 	local TARGET_AI_NAME = "WMAI"									-- nome della AI per assegnarla al team
 	-- Inizializzo le tabelle/variabili globali 
 	if (not GG.AI_RaggioDifesa) then GG.AI_RaggioDifesa = {} end 	-- raggio di difesa della base del team
@@ -723,7 +807,44 @@ local function UpdateTeamWarStatus(teamID, basePos, currentFactoryRadius)
     GG.AI_BasePos[teamID] = { x = basePos.x, y = basePos.y, z = basePos.z }
     
     -- Debug per vedere cosa sta contando
-     Spring.Echo(string.format("AI Team %d: Nemici Pericolosi (Ground/Naval) = %d -> Stato: %s", teamID, enemyCount, statoGuerra))
+	if attivadebug then
+		Spring.Echo(string.format("AI Team %d: Nemici Pericolosi (Ground/Naval) = %d -> Stato: %s", teamID, enemyCount, statoGuerra))
+	end
+end
+
+-- Verifica che gli upgrade in corso siano ancora attivi e pulisce eventuali unità non più valide. Nello specifico la funzione controlla la lista "listupgrmetexT1" sostanzialmente rimuove dalla lista l'estrattore T1 che non appartiene più al team (distrutto, regalato, upgradato) e gestisce "isupgrading" = true o false a seconda che il costruttore assegnato all'upgrade sia vivo o morto (se il costruttore muore mentre sta andando a fare l'upgrade, isupgrading ritorna false per quell'estrattore). 
+local function SyncUpgradeMexList(teamID)
+	if not listupgrmetexT1[teamID] then
+		listupgrmetexT1[teamID] = {}
+	end
+	local teamList = listupgrmetexT1[teamID]
+
+	for mexID, data in pairs(teamList) do
+		-- Se l'estrattore non esiste più o è passato a un altro team, rimuovilo
+		if (not Spring.ValidUnitID(mexID)) or Spring.GetUnitIsDead(mexID) or (Spring.GetUnitTeam(mexID) ~= teamID) then
+			teamList[mexID] = nil
+		elseif data.isupgrading then
+			-- Controlla se il builder assegnato è vivo e ha ancora l'ordine di RECLAIM su questo mexID
+			local stillUpgrading = false
+			local bID = data.builderID
+			if bID and Spring.ValidUnitID(bID) and (not Spring.GetUnitIsDead(bID)) and (Spring.GetUnitTeam(bID) == teamID) then
+				local cmds = Spring.GetUnitCommands(bID, 10)
+				if cmds then
+					for _, cmd in ipairs(cmds) do
+						if cmd.id == CMD.RECLAIM and cmd.params and cmd.params[1] == mexID then
+							stillUpgrading = true
+							break
+						end
+					end
+				end
+			end
+
+			if not stillUpgrading then
+				data.isupgrading = false
+				data.builderID = nil
+			end
+		end
+	end
 end
 
 -- Questa funzione serve per effettuare l'upgrade degli estrattori di metallo T1. Restituisce l'ID dell'estrattore T1 da upgradare, e le sue posizioni x y e z
@@ -760,7 +881,23 @@ local function GetMexT1ToUpgrade(teamID, faction, basePos)
 					end
 				end
 			end
+			
+			if not alreadyTargeted then			-- Entra qui solo se attorno a quell’estrattore T1 (entro 64 elmos) non c’è già un estrattore T2 costruito o in costruzione
+				if not listupgrmetexT1[teamID] then listupgrmetexT1[teamID] = {} end			-- È un controllo di sicurezza anti-crash: se nella tabella principale listupgrmetexT1 non esiste ancora la sotto-tabella per questo teamID, la crea al volo come tabella vuota {}.
+				if not listupgrmetexT1[teamID][uID] then										-- un paracadute (fallback) nel caso l’estrattore T1 uID esistesse già sulla mappa senza essere passato da UnitCreated (per esempio se fai un /luarules reload a partita in corso, o se l’unità è stata donata da un alleato). In quel caso lo registra subito nella tabella con isupgrading = false
+					listupgrmetexT1[teamID][uID] = { isupgrading = false, builderID = nil }
+				end
 
+				if not listupgrmetexT1[teamID][uID].isupgrading then		--È il filtro vero e proprio: controlla se quell’estrattore T1 non è già in fase di upgrade da parte di un altro costruttore T2. Se isupgrading è true, lo salta e passa all’estrattore successivo del ciclo for
+					local dist = (ux - basePos.x)^2 + (uz - basePos.z)^2
+					if dist < minDist then		-- Se l’estrattore ha superato tutti i filtri sopra, calcola la distanza al quadrato dal centro della base (basePos, evitando math.sqrt per velocità). Se è più vicino del miglior candidato trovato finora, lo salva in bestMexID e targetPos
+						minDist = dist
+						bestMexID = uID
+						targetPos = {x = ux, y = uy, z = uz}
+					end
+				end
+			end
+--[[
 			if not alreadyTargeted then
 				local dist = (ux - basePos.x)^2 + (uz - basePos.z)^2
 				if dist < minDist then
@@ -769,6 +906,7 @@ local function GetMexT1ToUpgrade(teamID, faction, basePos)
 					targetPos = {x = ux, y = uy, z = uz}
 				end
 			end
+			]]--
 		end
 	end
 	if bestMexID then
@@ -893,8 +1031,9 @@ end
 								
 								-- Se non si è mosso (meno di 30 pixel) E non sta costruendo (già verificato sopra)
 								if movedDist < 30 then
-									Spring.Echo("WMRTS_contrMngm_AI: Team "..teamID.." - builder " .. udName .. " bloccato e NON sta costruendo! Blacklisto spot.") -- L'UNITA' E' BLOCCATA!
-									
+									if attivadebug then
+										Spring.Echo("WMRTS_contrMngm_AI: Team "..teamID.." - builder " .. udName .. " bloccato e NON sta costruendo! Blacklisto spot.") -- L'UNITA' E' BLOCCATA!
+									end
 									for i, spot in ipairs(metalSpots) do -- Trova quale spot era (confrontando le coordinate tx, tz)
 										if math.abs(spot.x - tx) < 10 and math.abs(spot.z - tz) < 10 then
 											if not blacklistedSpots[teamID] then blacklistedSpots[teamID] = {} end
@@ -1078,12 +1217,14 @@ end
 --		end
 		
 		------ LOG DI ISPEZIONE ---
-		local logType = isAirConstructor and "ARIA (Ignora Path)" or "TERRA/MARE (Pathfinding)"
-		if bestSpot then
-			local dLin = math.sqrt(minDist)
-			Spring.Echo(string.format("WMRTS_contrMngm_AI: [%s] Team %d - %s: Spot TROVATO! x:%.0f z:%.0f | Dist. Linea Aria: %.0f", udName, teamID, logType, bestSpot.x, bestSpot.z, dLin))
-		else
-			Spring.Echo(string.format("WMRTS_contrMngm_AI: [%s] Team %d - %s: NESSUN SPOT DISPONIBILE!", udName, teamID, logType))
+		if attivadebug then
+			local logType = isAirConstructor and "ARIA (Ignora Path)" or "TERRA/MARE (Pathfinding)"
+			if bestSpot then
+				local dLin = math.sqrt(minDist)
+				Spring.Echo(string.format("WMRTS_contrMngm_AI: [%s] Team %d - %s: Spot TROVATO! x:%.0f z:%.0f | Dist. Linea Aria: %.0f", udName, teamID, logType, bestSpot.x, bestSpot.z, dLin))
+			else
+				Spring.Echo(string.format("WMRTS_contrMngm_AI: [%s] Team %d - %s: NESSUN SPOT DISPONIBILE!", udName, teamID, logType))
+			end
 		end
 		---------------------------
 		if bestSpot then 
@@ -1271,19 +1412,22 @@ local BUILDER_BEHAVIOURS = {
 
 		for _, uID in ipairs(myUnits) do
 			if uID ~= bID then
+				local isUpgradingMex = listupgrmetexT1[teamID] and listupgrmetexT1[teamID][uID] and listupgrmetexT1[teamID][uID].isupgrading
+				if not isUpgradingMex then -- aggiungo il filtro per vedere dalla tabella "listupgrmetexT1" se isupgrading = false
 				local hp, maxHp, _, _, buildProg = Spring.GetUnitHealth(uID)
-				if hp and maxHp and (hp < maxHp or buildProg < 1) then
-					local ud = UnitDefs[Spring.GetUnitDefID(uID)]
-					local isStruct = ud and (ud.isBuilding or ud.isStructure)
-					if (not config.onlyStructureHelp) or isStruct then
-						local ux, uy, uz = Spring.GetUnitPosition(uID)
-						local distSq = (ux - bx)^2 + (uz - bz)^2
-						if distSq < minDistSq and CanBuilderReachPos(bID, ux, uy, uz, faction) then
-							bestTarget = uID
-							minDistSq = distSq
+					if hp and maxHp and (hp < maxHp or buildProg < 1) then
+						local ud = UnitDefs[Spring.GetUnitDefID(uID)]
+						local isStruct = ud and (ud.isBuilding or ud.isStructure)
+						if (not config.onlyStructureHelp) or isStruct then
+							local ux, uy, uz = Spring.GetUnitPosition(uID)
+							local distSq = (ux - bx)^2 + (uz - bz)^2
+							if distSq < minDistSq and CanBuilderReachPos(bID, ux, uy, uz, faction) then
+								bestTarget = uID
+								minDistSq = distSq
+							end
 						end
 					end
-				end
+				end -- if not isUpgradingMex then
 			end
 		end
 
@@ -1301,19 +1445,22 @@ local BUILDER_BEHAVIOURS = {
 		local myUnits = Spring.GetTeamUnits(teamID)
 
 		for _, uID in ipairs(myUnits) do
-			local _, _, _, _, buildProg = Spring.GetUnitHealth(uID)
-			if buildProg and buildProg < 1 then
-				local ud = UnitDefs[Spring.GetUnitDefID(uID)]
-				local isStruct = ud and (ud.isBuilding or ud.isStructure)
-				if (not config.onlyStructureHelp) or isStruct then
-					local ux, uy, uz = Spring.GetUnitPosition(uID)
-					local distSq = (ux - bx)^2 + (uz - bz)^2
-					if distSq < minDistSq and CanBuilderReachPos(bID, ux, uy, uz, faction) then
-						bestTarget = uID
-						minDistSq = distSq
+			local isUpgradingMex = listupgrmetexT1[teamID] and listupgrmetexT1[teamID][uID] and listupgrmetexT1[teamID][uID].isupgrading
+			if not isUpgradingMex then	-- aggiungo il filtro per vedere dalla tabella "listupgrmetexT1" se isupgrading = false	
+				local _, _, _, _, buildProg = Spring.GetUnitHealth(uID)
+				if buildProg and buildProg < 1 then
+					local ud = UnitDefs[Spring.GetUnitDefID(uID)]
+					local isStruct = ud and (ud.isBuilding or ud.isStructure)
+					if (not config.onlyStructureHelp) or isStruct then
+						local ux, uy, uz = Spring.GetUnitPosition(uID)
+						local distSq = (ux - bx)^2 + (uz - bz)^2
+						if distSq < minDistSq and CanBuilderReachPos(bID, ux, uy, uz, faction) then
+							bestTarget = uID
+							minDistSq = distSq
+						end
 					end
 				end
-			end
+			end -- if not isUpgradingMex then
 		end
 
 		if bestTarget then
@@ -1363,12 +1510,13 @@ local BUILDER_BEHAVIOURS = {
 
 			-- DEBUG: verifica se Spring ha accettato l'ordine in coda
 			local qLen = Spring.GetCommandQueue(bID, 0)
-			local fdName = FeatureDefs[Spring.GetFeatureDefID(bestFeat)].name
-			Spring.Echo(string.format(
-				"RACCOLTA DEBUG Team %d: builder=%s(%d) targetFeat=%s(%d) pos=(%.0f,%.0f) queueLen=%s",
-				teamID, ud.name, bID, tostring(fdName), bestFeat, bestFx, bestFz, tostring(qLen)
-			))
-
+			if attivadebug then		
+				local fdName = FeatureDefs[Spring.GetFeatureDefID(bestFeat)].name
+				Spring.Echo(string.format(
+					"RACCOLTA DEBUG Team %d: builder=%s(%d) targetFeat=%s(%d) pos=(%.0f,%.0f) queueLen=%s",
+					teamID, ud.name, bID, tostring(fdName), bestFeat, bestFx, bestFz, tostring(qLen)
+				))
+			end
 			-- Se l'ordine è stato rifiutato da Spring/AllowCommand, restituisci false così passa al fallback!
 			if not qLen or qLen == 0 then
 				return false
@@ -1390,10 +1538,14 @@ local function RunBehaviourList(behaviourConfig, bID, teamID, faction, factories
 		for _, name in ipairs(behaviourConfig) do
 			local fn = BUILDER_BEHAVIOURS[name]
 			if fn and fn(bID, teamID, faction, factories, basePos, config) then
-				Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " esegue: " .. name) -- debug
+				if attivadebug then	
+					Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " esegue: " .. name) -- debug
+				end	
 				return true -- Appena una mansione trova un bersaglio, si ferma
 			else
-				Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " fallito: " .. name .. ", passo al prossimo") -- debug
+				if attivadebug then
+					Spring.Echo("AI Team " .. teamID .. " builder " .. bID .. " fallito: " .. name .. ", passo al prossimo") -- debug
+				end
 			end
 		end
 	end
@@ -1445,6 +1597,448 @@ local function HandleIdleBuildersBehaviour(teamID, faction, idleBuilders, factor
 	end
 end
 
+--------------------------------------------------------------------------------
+-- FUNZIONI DI SUPPORTO FOB (Espansione / Outpost)
+--------------------------------------------------------------------------------
+
+-- 1) Controlla se un costruttore è un aereo (leggendo CAT_ALL_AIR_CONSTRUCTORS).
+-- Serve perché gli aerei volano sopra fiumi/montagne e non devono fare controlli sul pathfinding di terra.
+local function IsAirConstructor(udName, faction)
+	local airList = CATEGORY_TO_UNIT[faction]["CAT_ALL_AIR_CONSTRUCTORS"]
+	if airList then
+		for _, name in ipairs(airList) do
+			if name == udName then return true end
+		end
+	end
+	return false
+end
+
+-- 2) Converte il nome di una categoria (es. "CAT_LASER_T2") in un set veloce { [unitDefID] = true }.
+-- Serve per capire al volo se un edificio nella sfera della FOB appartiene a quella categoria.
+local function GetCategoryValidIDs(faction, category)
+	local validIDs = {}
+	local entry = CATEGORY_TO_UNIT[faction] and CATEGORY_TO_UNIT[faction][category]
+	if not entry then return validIDs end
+
+	local function fill(list)
+		for _, name in ipairs(list) do
+			local ud = UnitDefNames[name]
+			if ud then validIDs[ud.id] = true end
+		end
+	end
+
+	-- Gestisce sia liste normali che tabelle suddivise in land/air/sea
+	if entry.land or entry.air or entry.sea then
+		if entry.land then fill(entry.land) end
+		if entry.air then fill(entry.air) end
+		if entry.sea then fill(entry.sea) end
+	else
+		fill(entry)
+	end
+	return validIDs
+end
+
+-- 3) Controlla se il costruttore sta GIA' costruendo o andando a costruire qualcosa.
+-- NOTA: in Spring gli ordini di costruzione hanno sempre cmd.id NEGATIVO (es. -150).
+-- Gli ordini come CMD.PATROL invece hanno ID POSITIVO: quindi se il builder sta pattugliando,
+-- questa funzione restituisce FALSE (ossia: "puoi interrompere il patrol se serve costruire qualcosa").
+local function IsBuilderBusyBuilding(uID)
+	if Spring.GetUnitIsBuilding(uID) then return true end
+	local cmds = Spring.GetUnitCommands(uID, 5)
+	if cmds then
+		for _, cmd in ipairs(cmds) do
+			if cmd.id < 0 then return true end
+		end
+	end
+	return false
+end
+
+-- 4) Controlla se il primo ordine in coda del builder è già CMD.PATROL.
+-- Serve per evitare di resettare e re-impartire il comando PATROL ogni 5 secondi se sta già pattugliando.
+local function IsBuilderPatrolling(uID)
+	local cmds = Spring.GetUnitCommands(uID, 1)
+	return cmds and #cmds > 0 and cmds[1].id == CMD.PATROL
+end
+
+-- 5) Versione di GetSafeBuildPos dedicata alle FOB.
+-- Cerca fino a 50 punti casuali tra 90 elmos e fobRadius dal centro della FOB, verificando:
+-- a) che non sia sopra un giacimento di metallo (distanza >= metalSpacing)
+-- b) che non ci siano altre unità/strutture troppo vicine (distanza >= buildSpacing)
+-- c) che il terreno in quel punto sia effettivamente edificabile per quell'edificio (TestBuildOrder == 2)
+local function GetSafeBuildPosFOB(uDefID, fobPos, metalSpots, fobRadius)
+	local buildSpacing = FOB_CONFIG.buildSpacing or 130
+	local metalSpacing = FOB_CONFIG.metalSpacing or 120
+
+	for _ = 1, 50 do
+		local angle = math.random() * math.pi * 2
+		local dist = math.random(90, fobRadius)
+		local tx = fobPos.x + math.cos(angle) * dist
+		local tz = fobPos.z + math.sin(angle) * dist
+		local ty = Spring.GetGroundHeight(tx, tz)
+
+		-- Controllo 1: lontano dai metal spot (per non impedire la posa di estrattori)
+		local tooCloseToMetal = false
+		for _, spot in ipairs(metalSpots) do
+			local dx, dz = tx - spot.x, tz - spot.z
+			if (dx * dx + dz * dz) < (metalSpacing * metalSpacing) then
+				tooCloseToMetal = true
+				break
+			end
+		end
+
+		if not tooCloseToMetal then
+			-- Controllo 2: spazio libero attorno da altre unità/strutture
+			local blockingUnits = Spring.GetUnitsInSphere(tx, ty, tz, buildSpacing)
+			if #blockingUnits == 0 then
+				-- Controllo 3: terreno piano/valido per quell'edificio
+				if Spring.TestBuildOrder(uDefID, tx, ty, tz, 0) == 2 then
+					return tx, ty, tz
+				end
+			end
+		end
+	end
+	return nil -- Nessuna posizione libera trovata in questi 50 tentativi
+end
+
+-- 6) Cerca il giacimento di metallo libero e raggiungibile più vicino al builder,
+-- MA esclusivamente dentro il raggio della FOB (fobRadius da fobPos).
+-- 'reservedSpots' evita che due ordini nello stesso ciclo puntino lo stesso giacimento.
+local function GetClosestMetalSpotInFOB(fobPos, fobRadius, builderID, faction, teamID, reservedSpots)
+	local bestSpot, bestIdx = nil, nil
+	local minDistSq = math.huge
+	local radiusSq = fobRadius * fobRadius
+
+	local udID = Spring.GetUnitDefID(builderID)
+	if not udID then return nil end
+	local udName = UnitDefs[udID].name
+	local isLimited = LIMITED_CONSTRUCTORS[udName]
+	local isAir = IsAirConstructor(udName, faction)
+	local bx, _, bz = Spring.GetUnitPosition(builderID)
+
+	for i = 1, #metalSpots do
+		-- Salta gli spot già prenotati in questo ciclo o nella blacklist di terra
+		if not (reservedSpots and reservedSpots[i]) then
+			if not (isLimited and blacklistedSpots[teamID] and blacklistedSpots[teamID][i]) then
+				local spot = metalSpots[i]
+				local sx, sz = spot.x, spot.z
+
+				-- Filtro 1: lo spot deve trovarsi dentro il cerchio della FOB
+				local fdx, fdz = sx - fobPos.x, sz - fobPos.z
+				if (fdx * fdx + fdz * fdz) <= radiusSq then
+					local sy = Spring.GetGroundHeight(sx, sz)
+
+					-- Filtro 2: verifica che sullo spot non ci sia già un estrattore (tuo, alleato o nemico)
+					local units = Spring.GetUnitsInSphere(sx, sy, sz, 64)
+					local occupied = false
+					for _, uID in ipairs(units) do
+						local sud = UnitDefs[Spring.GetUnitDefID(uID)]
+						if sud and sud.isExtractor then
+							occupied = true
+							break
+						end
+					end
+
+					if not occupied then
+						-- Calcola la distanza dal costruttore per prendere quello più comodo
+						local bdx, bdz = sx - bx, sz - bz
+						local distSq = bdx * bdx + bdz * bdz
+						if distSq < minDistSq then
+							-- Filtro 3: verifica che il costruttore possa arrivarci via terra/aria
+							if isAir or CanBuilderReachPos(builderID, sx, sy, sz, faction) then
+								minDistSq = distSq
+								bestSpot = spot
+								bestIdx = i
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if bestSpot then
+		return bestSpot.x, Spring.GetGroundHeight(bestSpot.x, bestSpot.z), bestSpot.z, bestIdx
+	end
+	return nil -- Nessuno spot libero nel raggio della FOB
+end
+
+-- 7) Cerca il punto centrale dove fondare una NUOVA FOB.
+-- Sceglie lo spot di metallo libero e raggiungibile che:
+-- a) sia lontano almeno minDistFromBase dalla base principale
+-- b) sia lontano almeno minDistBetween da tutte le altre FOB già fondate
+-- c) tra tutti i candidati validi, sia quello più vicino alla base (espansione progressiva,
+--    così non attraversa subito tutta la mappa andando nella base nemica).
+local function FindNewFOBSpot(builderID, basePos, teamID, faction, raggioDinamicoFactory)
+	local minBaseDist = FOB_CONFIG.minDistFromBase or (raggioDinamicoFactory + 700)
+	local minBaseDistSq = minBaseDist * minBaseDist
+	local minBetweenSq = (FOB_CONFIG.minDistBetween or 1500) ^ 2
+	local existingFOBs = teamFOBs[teamID] or {}
+
+	local udID = Spring.GetUnitDefID(builderID)
+	if not udID then return nil end
+	local udName = UnitDefs[udID].name
+	local isLimited = LIMITED_CONSTRUCTORS[udName]
+	local isAir = IsAirConstructor(udName, faction)
+
+	local bestSpot = nil
+	local minDistFromBaseSq = math.huge
+
+	for i = 1, #metalSpots do
+		if not (isLimited and blacklistedSpots[teamID] and blacklistedSpots[teamID][i]) then
+			local spot = metalSpots[i]
+			local sx, sz = spot.x, spot.z
+			local bdx, bdz = sx - basePos.x, sz - basePos.z
+			local distBaseSq = bdx * bdx + bdz * bdz
+
+			-- Filtro 1: oltre la distanza minima dalla base, e migliore del miglior candidato finora
+			if distBaseSq >= minBaseDistSq and distBaseSq < minDistFromBaseSq then
+				-- Filtro 2: non troppo vicino a un'altra FOB esistente
+				local tooCloseToOtherFOB = false
+				for _, fob in ipairs(existingFOBs) do
+					local fdx, fdz = sx - fob.pos.x, sz - fob.pos.z
+					if (fdx * fdx + fdz * fdz) < minBetweenSq then
+						tooCloseToOtherFOB = true
+						break
+					end
+				end
+
+				if not tooCloseToOtherFOB then
+					local sy = Spring.GetGroundHeight(sx, sz)
+					-- Filtro 3: spot libero da estrattori
+					local units = Spring.GetUnitsInSphere(sx, sy, sz, 64)
+					local occupied = false
+					for _, uID in ipairs(units) do
+						local sud = UnitDefs[Spring.GetUnitDefID(uID)]
+						if sud and sud.isExtractor then
+							occupied = true
+							break
+						end
+					end
+
+					-- Filtro 4: raggiungibile dal costruttore scelto
+					if not occupied and (isAir or CanBuilderReachPos(builderID, sx, sy, sz, faction)) then
+						minDistFromBaseSq = distBaseSq
+						bestSpot = { x = sx, y = sy, z = sz }
+					end
+				end
+			end
+		end
+	end
+
+	return bestSpot
+end
+
+-- 8) Conta quante strutture di una categoria esistono GIA' dentro la FOB (sia finite che in costruzione)
+-- PIU' quelle che i due costruttori della FOB hanno già in coda di costruzione (mentre stanno camminando lì).
+-- Serve sia per sapere cosa manca da costruire, sia per accorgersi se una torretta è stata distrutta.
+local function CountUnitsInFOBCategory(teamID, faction, fob, category)
+	local validIDs = GetCategoryValidIDs(faction, category)
+	if not next(validIDs) then return 0 end
+
+	-- A) Strutture fisicamente presenti nella sfera della FOB (margine +100 elmos)
+	local present = 0
+	local unitsInFOB = Spring.GetUnitsInSphere(fob.pos.x, fob.pos.y, fob.pos.z, fob.radius + 100)
+	for _, uID in ipairs(unitsInFOB) do
+		if Spring.GetUnitTeam(uID) == teamID then
+			local udID = Spring.GetUnitDefID(uID)
+			if validIDs[udID] then
+				present = present + 1
+			end
+		end
+	end
+
+	-- B) Ordini di costruzione già assegnati ai costruttori della FOB (non ancora posati a terra)
+	local pending = 0
+	local function checkQueue(bID)
+		if bID and Spring.ValidUnitID(bID) and not Spring.GetUnitIsDead(bID) then
+			local cmds = Spring.GetUnitCommands(bID, 10)
+			if cmds then
+				for _, cmd in ipairs(cmds) do
+					-- Se il comando è negativo (< 0), math.abs(cmd.id) è l'unitDefID dell'edificio in coda
+					if cmd.id < 0 and validIDs[math.abs(cmd.id)] then
+						pending = pending + 1
+						break
+					end
+				end
+			end
+		end
+	end
+	checkQueue(fob.builderT1)
+	checkQueue(fob.builderT2)
+
+	return present + pending
+end
+
+-- 9) Pesca dai costruttori rimasti idle in 'builders' un costruttore del tier richiesto ("T1" o "T2")
+-- che sia effettivamente capace di raggiungere la posizione della FOB.
+local function RecruitFobBuilder(builders, wantedTier, fobPos, faction)
+	for i = #builders, 1, -1 do
+		local bID = builders[i]
+		local udName = UnitDefs[Spring.GetUnitDefID(bID)].name
+		if GetBuilderTier(udName, faction) == wantedTier then
+			if CanBuilderReachPos(bID, fobPos.x, fobPos.y, fobPos.z, faction) then
+				table.remove(builders, i) -- Rimuove dalla lista idle così nessun'altra funzione/FOB lo prende
+				return bID
+			end
+		end
+	end
+	return nil
+end
+
+-- 10) Gestisce il ciclo di vita completo di UNA singola FOB:
+-- controllo vita costruttori -> sostituzione morti -> verifica difese/mex -> costruzione -> patrol finale.
+local function UpdateSingleFOB(teamID, faction, fob, builders, reservedSpots)
+	-- STEP 1: Controlla che il costruttore T1 e T2 assegnati alla FOB siano ancora vivi e nostri.
+	-- Se uno dei due è morto (o è stato catturato), libera lo slot (= nil) per poterlo sostituire.
+	if fob.builderT1 and (not Spring.ValidUnitID(fob.builderT1) or Spring.GetUnitIsDead(fob.builderT1) or Spring.GetUnitTeam(fob.builderT1) ~= teamID) then
+		fob.builderT1 = nil
+	end
+	if fob.builderT2 and (not Spring.ValidUnitID(fob.builderT2) or Spring.GetUnitIsDead(fob.builderT2) or Spring.GetUnitTeam(fob.builderT2) ~= teamID) then
+		fob.builderT2 = nil
+	end
+
+	-- STEP 2: Se manca il costruttore T1 o il T2, prova a reclutarne un sostituto tra quelli rimasti idle.
+	-- Nota: succede anche se la FOB era già finita e il costruttore in patrol è morto -> ne arriva un altro a presidiare.
+	if not fob.builderT1 then fob.builderT1 = RecruitFobBuilder(builders, "T1", fob.pos, faction) end
+	if not fob.builderT2 then fob.builderT2 = RecruitFobBuilder(builders, "T2", fob.pos, faction) end
+
+	-- STEP 3: Verifica chi tra T1 e T2 è libero di ricevere un nuovo ordine di costruzione
+	-- (cioè non sta già costruendo o camminando verso un cantiere; se sta facendo PATROL, è considerato libero).
+	local t1Free = fob.builderT1 and (not IsBuilderBusyBuilding(fob.builderT1))
+	local t2Free = fob.builderT2 and (not IsBuilderBusyBuilding(fob.builderT2))
+
+	-- STEP 4: Scorre la formazione scelta per questa FOB e ordina ciò che manca (o è stato distrutto)
+	local formation = OUTPOST_BUILD_ORDERS[fob.formationID]
+	if formation and (t1Free or t2Free) then
+		for _, req in ipairs(formation) do
+			if not t1Free and not t2Free then break end -- Entrambi i costruttori hanno già ricevuto un ordine in questo ciclo
+
+			local total = CountUnitsInFOBCategory(teamID, faction, fob, req.cat)
+			local missing = req.count - total
+
+			-- Finchè mancano strutture di questa categoria e almeno un costruttore della FOB è libero...
+			while missing > 0 and (t1Free or t2Free) do
+				local unitName = GetRandomUnitFromCat(faction, req.cat)
+				local uDef = unitName and UnitDefNames[unitName]
+				if not uDef then break end
+
+				-- Sceglie quale costruttore tra T1 e T2 sa costruire effettivamente questa unità
+				local chosenRole = nil
+				if t1Free and CanBuilderBuildThis(fob.builderT1, uDef.id) then
+					chosenRole = "T1"
+				elseif t2Free and CanBuilderBuildThis(fob.builderT2, uDef.id) then
+					chosenRole = "T2"
+				end
+
+				-- Se nessuno dei costruttori attualmente liberi può costruirla (es. serve un T2 ma è libero solo il T1),
+				-- esce dal while di questa voce e controlla le altre voci della formazione (così il T1 può intanto fare altro!).
+				if not chosenRole then break end
+
+				local chosenBID = (chosenRole == "T1") and fob.builderT1 or fob.builderT2
+				local bx, by, bz, spotIdx
+
+				-- Trova la posizione: su uno spot di metallo dentro la FOB se è un mex, altrimenti spazio libero nella FOB
+				if req.cat == "CAT_MEX_T1" or req.cat == "CAT_MEX_T2" then
+					bx, by, bz, spotIdx = GetClosestMetalSpotInFOB(fob.pos, fob.radius, chosenBID, faction, teamID, reservedSpots)
+				else
+					bx, by, bz = GetSafeBuildPosFOB(uDef.id, fob.pos, metalSpots, fob.radius)
+				end
+
+				-- Se trova una posizione valida e raggiungibile, invia l'ordine di costruzione
+				if bx and CanBuilderReachPos(chosenBID, bx, by, bz, faction) then
+					Spring.GiveOrderToUnit(chosenBID, -uDef.id, {bx, by, bz, 0}, {})
+					if spotIdx then reservedSpots[spotIdx] = true end -- Prenota lo spot in questo ciclo
+					if chosenRole == "T1" then t1Free = false else t2Free = false end -- Segna il builder come impegnato
+					missing = missing - 1
+				else
+					-- Se non ci sono più spot liberi (es. chiesti 3 mex ma ce ne sono solo 2) o non c'è spazio,
+					-- NON blocca la FOB: esce dal while e passa alla struttura successiva!
+					break
+				end
+			end
+		end
+	end
+
+	-- STEP 5: Se dopo il ciclo T1 o T2 sono ancora liberi (significa che tutte le strutture costruibili
+	-- sono a posto), li manda in PATROL attorno al centro della FOB.
+	-- In Spring un costruttore in PATROL ripara automaticamente strutture/unità danneggiate e raccoglie relitti vicini.
+	local pOff = FOB_CONFIG.patrolOffset or 200
+	if t1Free and not IsBuilderPatrolling(fob.builderT1) then
+		Spring.GiveOrderToUnit(fob.builderT1, CMD.STOP, {}, {})
+		Spring.GiveOrderToUnit(fob.builderT1, CMD.PATROL, {fob.pos.x + pOff, fob.pos.y, fob.pos.z + pOff}, {"shift"})
+		Spring.GiveOrderToUnit(fob.builderT1, CMD.PATROL, {fob.pos.x - pOff, fob.pos.y, fob.pos.z - pOff}, {"shift"})
+	end
+	if t2Free and not IsBuilderPatrolling(fob.builderT2) then
+		Spring.GiveOrderToUnit(fob.builderT2, CMD.STOP, {}, {})
+		Spring.GiveOrderToUnit(fob.builderT2, CMD.PATROL, {fob.pos.x + pOff, fob.pos.y, fob.pos.z + pOff}, {"shift"})
+		Spring.GiveOrderToUnit(fob.builderT2, CMD.PATROL, {fob.pos.x - pOff, fob.pos.y, fob.pos.z - pOff}, {"shift"})
+	end
+end
+
+-- 11) Funzione principale chiamata da ProcessAITeam.
+-- Prima gestisce tutte le FOB esistenti (così eventuali sostituti vanno prima alle FOB già aperte),
+-- poi se c'è almeno un altro builder idle e siamo sotto maxFOBs, fonda una nuova FOB.
+local function HandleFOBExpansion(teamID, faction, builders, basePos, currentLvl, raggioDinamicoFactory)
+	-- Se non abbiamo ancora raggiunto il livello richiesto (es. 12), o siamo scesi per reset a 0, non espandiamo
+	if currentLvl < FOB_CONFIG.minLevel then return end
+	if not teamFOBs[teamID] then teamFOBs[teamID] = {} end
+
+	-- Tabella temporanea degli spot prenotati in questo singolo ciclo (evita doppioni tra più FOB vicine)
+	local reservedSpots = {}
+
+	-- FASE 1: Aggiorna e mantiene tutte le FOB esistenti
+	for _, fob in ipairs(teamFOBs[teamID]) do
+		UpdateSingleFOB(teamID, faction, fob, builders, reservedSpots)
+	end
+
+	-- FASE 2: Se possiamo ancora aprire nuove FOB e c'è almeno un builder avanzato libero
+	if #teamFOBs[teamID] < FOB_CONFIG.maxFOBs and #builders > 0 then
+		-- Cerchiamo il costruttore con cui fondare la FOB:
+		-- preferiamo partire con un T2 libero (perché sa fare i Mex T2), altrimenti accettiamo anche un T1.
+		-- Il comandante viene ignorato automaticamente perché GetBuilderTier restituisce nil per lui.
+		local starterIdx, starterTier = nil, nil
+		for i = #builders, 1, -1 do
+			local udName = UnitDefs[Spring.GetUnitDefID(builders[i])].name
+			local tier = GetBuilderTier(udName, faction)
+			if tier == "T2" then
+				starterIdx, starterTier = i, "T2"
+				break
+			elseif tier == "T1" and not starterIdx then
+				starterIdx, starterTier = i, "T1"
+			end
+		end
+
+		if starterIdx then
+			local starterBID = builders[starterIdx]
+			-- Cerca uno spot di metallo libero lontano dalla base e dalle altre FOB
+			local newPos = FindNewFOBSpot(starterBID, basePos, teamID, faction, raggioDinamicoFactory)
+			if newPos then
+				table.remove(builders, starterIdx) -- Rimuove lo starter dalla lista dei builder idle
+
+				local newFob = {
+					pos         = newPos,
+					radius      = FOB_CONFIG.fobRadius,
+					formationID = math.random(1, #OUTPOST_BUILD_ORDERS), -- Sorteggia una delle 3 formazioni
+					builderT1   = (starterTier == "T1") and starterBID or nil,
+					builderT2   = (starterTier == "T2") and starterBID or nil,
+				}
+				table.insert(teamFOBs[teamID], newFob)
+
+				Spring.Echo(string.format("WMRTS_contrMngm_AI: Team %d -> Nuova FOB #%d (Formazione %d) a x:%.0f z:%.0f",
+					teamID, #teamFOBs[teamID], newFob.formationID, newPos.x, newPos.z))
+
+				-- Lancia subito UpdateSingleFOB sulla nuova FOB:
+				-- assegna subito il primo edificio allo starter e, se c'è anche un partner T1/T2 libero in 'builders',
+				-- lo recluta e lo manda subito insieme a lui!
+				UpdateSingleFOB(teamID, faction, newFob, builders, reservedSpots)
+			end
+		end
+	end
+end
+------------------------------------------------
+-- FINE SUPPORTO FOB
+------------------------------------------------
+
 -- Tabella modulare dei comportamenti del Comandante
 local COMMANDER_BEHAVIOURS = {
 
@@ -1452,7 +2046,9 @@ local COMMANDER_BEHAVIOURS = {
 	["constructor"] = function(comID, teamID, faction, factories, basePos, config, stateChanged)
 		if stateChanged then
 			Spring.GiveOrderToUnit(comID, CMD.STOP, {}, {})
-			Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in CONSTRUCTOR MODE")
+			if attivadebug then
+				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in CONSTRUCTOR MODE")
+			end
 		end
 	end,
 
@@ -1464,7 +2060,9 @@ local COMMANDER_BEHAVIOURS = {
 			Spring.GiveOrderToUnit(comID, CMD.PATROL, {basePos.x + 150, basePos.y, basePos.z + 150}, {"shift"})
 			Spring.GiveOrderToUnit(comID, CMD.PATROL, {basePos.x - 150, basePos.y, basePos.z - 150}, {"shift"})
 			if stateChanged then
-				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in PATROL MODE")
+				if attivadebug then
+					Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Comandante in PATROL MODE")
+				end
 			end
 		end
 	end,
@@ -1493,6 +2091,7 @@ local COMMANDER_BEHAVIOURS = {
 		if not faction or not CATEGORY_TO_UNIT[faction] then return end
 
 		CheckStuckBuilders(teamID, n) -- Chiama la funzione di controllo costruttori bloccati
+		SyncUpgradeMexList(teamID)	  -- Chiama la funzione per aggiornare tabella di stato degli estrattori T1 (sono in fase di upgrade o no? nel caso da chi?)
 
 		if not teamBasePos[teamID] then
 			local units = Spring.GetTeamUnits(teamID)
@@ -1522,8 +2121,10 @@ local COMMANDER_BEHAVIOURS = {
 				teamLevels[teamID] = 0
 				commanderCurrentBehaviour[teamID] = nil -- reimposto a nil, fa sì che pochi passaggi più sotto comStateChanged risulti true, quindi il gadget applica subito il combehaviour configurato in AI_BUILD_LEVELS[0].
 				if GG.WMRTS_Levels then GG.WMRTS_Levels[teamID] = 0 end
-				local motivo = fallimentoFabbriche and "No Factories" or (fallimentoMetallo and "Low Metal" or "Low Energy") 			--  variabile per debub successivo
-				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Critical Failure (" .. motivo .. ")! Reverting to Level 0.")		--  Debug
+					if attivadebug then
+						local motivo = fallimentoFabbriche and "No Factories" or (fallimentoMetallo and "Low Metal" or "Low Energy") 			--  variabile per debug successivo
+						Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Critical Failure (" .. motivo .. ")! Reverting to Level 0.")		--  Debug
+					end
 				currentLvl = 0
 			end
 		end 
@@ -1545,9 +2146,11 @@ local COMMANDER_BEHAVIOURS = {
 			if CountUnitsInCategory(teamID, req.cat, faction) < req.count then
 				levelBroken = true
 				-- aggiungo debug sotto
-				if (n % 450 == 0) then	-- inizio debug
-					Spring.Echo("AI Team " .. teamID .. " Lvl " .. currentLvl .. " bloccato su: " .. req.cat .. " (" .. CountUnitsInCategory(teamID, req.cat, faction) .. "/" .. req.count .. ")")	-- commento di debug
-				end	-- fine debug
+				if attivadebug then
+					if (n % 450 == 0) then	-- inizio debug
+						Spring.Echo("AI Team " .. teamID .. " Lvl " .. currentLvl .. " bloccato su: " .. req.cat .. " (" .. CountUnitsInCategory(teamID, req.cat, faction) .. "/" .. req.count .. ")")	-- commento di debug
+					end	-- fine debug
+				end
 				break
 			end
 		end
@@ -1555,7 +2158,9 @@ local COMMANDER_BEHAVIOURS = {
 			teamLevels[teamID] = currentLvl + 1
 			if not GG.WMRTS_Levels then GG.WMRTS_Levels = {} end
 			GG.WMRTS_Levels[teamID] = teamLevels[teamID]
-			Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Level Up -> " .. teamLevels[teamID])
+			if attivadebug then
+				Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " Level Up -> " .. teamLevels[teamID])
+			end
 			return
 		end
 -- Identificazione Costruttori, Fabbriche e gestione Comandante
@@ -1645,9 +2250,24 @@ local COMMANDER_BEHAVIOURS = {
 
 									-- controllo se l'unità riesce a raggiungere la posizione
 									if bx and CanBuilderReachPos(bID, bx, by, bz, faction) then
-										if targetUpgradeMexID then
+										if targetUpgradeMexID then	-- a questo punto dai il comando di richiamare l'estrattore per  costruirne uno nuovo T2 sopra
 											Spring.GiveOrderToUnit(bID, CMD.INSERT, {0, CMD.RECLAIM, 0, targetUpgradeMexID}, {"alt"})
 											Spring.GiveOrderToUnit(bID, CMD.INSERT, {1, -uDef.id, 0, mx, my, mz, 1}, {"alt"})
+											-- Registra l'estrattore T1 come in fase di upgrade
+											if not listupgrmetexT1[teamID] then listupgrmetexT1[teamID] = {} end
+											listupgrmetexT1[teamID][targetUpgradeMexID] = {
+												isupgrading = true,
+												builderID   = bID,
+											}			
+											-- Se qualche altro builder lo stava già riparando da prima, fermalo
+											for _, uID in ipairs(teamUnits) do
+												if uID ~= bID then
+													local uCmds = Spring.GetUnitCommands(uID, 1)
+													if uCmds and #uCmds > 0 and uCmds[1].id == CMD.REPAIR and uCmds[1].params and uCmds[1].params[1] == targetUpgradeMexID then
+														Spring.GiveOrderToUnit(uID, CMD.STOP, {}, {})
+													end
+												end
+											end											
 										else
 											Spring.GiveOrderToUnit(bID, -uDef.id, {bx, by, bz, 0}, {})
 										end
@@ -1661,19 +2281,20 @@ local COMMANDER_BEHAVIOURS = {
 							end -- fine for builders
 						end -- fine if totalFree
 
-						-- LOG DI DEBUG AVANZATO 
-						if not assigned and (n % 450 == 0) then
-							if totalFree == 0 then
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - STALLO: Nessun costruttore LIBERO per costruire " .. unitName)
-							elseif not capableFound then
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - ERRORE COSTRUTTORE: " .. totalFree .. " costruttori liberi (primo: " .. UnitDefs[Spring.GetUnitDefID(builders[1])].name .. "), ma NESSUNO sa costruire " .. unitName) -- versione più strutturata
-							elseif req.cat == "CAT_MEX_T1" or req.cat == "CAT_MEX_T2" then
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - NESSUNO SPOT: Nessun giacimento libero/raggiungibile per " .. unitName)
-							else
-								Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - SPAZIO PIENO: Costruttori pronti, ma non trovo una posizione valida (SafePos) per " .. unitName)
+						-- LOG DI DEBUG AVANZATO
+						if attivadebug then
+							if not assigned and (n % 450 == 0) then
+								if totalFree == 0 then
+									Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - STALLO: Nessun costruttore LIBERO per costruire " .. unitName)
+								elseif not capableFound then
+									Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - ERRORE COSTRUTTORE: " .. totalFree .. " costruttori liberi (primo: " .. UnitDefs[Spring.GetUnitDefID(builders[1])].name .. "), ma NESSUNO sa costruire " .. unitName) -- versione più strutturata
+								elseif req.cat == "CAT_MEX_T1" or req.cat == "CAT_MEX_T2" then
+									Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - NESSUNO SPOT: Nessun giacimento libero/raggiungibile per " .. unitName)
+								else
+									Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " - SPAZIO PIENO: Costruttori pronti, ma non trovo una posizione valida (SafePos) per " .. unitName)
+								end
 							end
 						end
-
 
 					-- CASO B: È un'UNITA' MOBILE COSTRUTTRICE CHE RICHIEDE UNA FABBRICA
 					else
@@ -1697,7 +2318,6 @@ local COMMANDER_BEHAVIOURS = {
 								end
 
 								if not alreadyBuilding then
---									Spring.Echo("WMRTS_contrMngm_AI: Factory " .. fID .. " priority production: inietto l'unità " .. unitName)
 									Spring.GiveOrderToUnit(fID, CMD.INSERT, {1, -uDef.id, 0}, {"alt", "ctrl"})
 									started = started + 1
 									break
@@ -1708,10 +2328,29 @@ local COMMANDER_BEHAVIOURS = {
 					end -- fine if uDef
 				end -- fine if totalPresent
 			end -- fine for requisiti
-			------------------
+			-----------------------------------------
 			-- da qui in poi sono rimasti  effettivamente tutti gli altri costruttori che rimangono idle, sfuttarli "da questa riga in poi"
-			------------------
+			-----------------------------------------
+			-- dopo aver processato l'Esecuzione Requisiti, tolgo temporaneamente dalla tabella `builders` i costruttori che appartengono GIA' a una FOB e che sono dedicati ad essa. Cosi non vengono influenzati dalle chiamate successive o da altre funzioni (tipo HandleIdleBuildersBehaviour)
+			if currentLvl >= FOB_CONFIG.minLevel and teamFOBs[teamID] then
+				local fobSet = {}
+				for _, fob in ipairs(teamFOBs[teamID]) do
+					if fob.builderT1 then fobSet[fob.builderT1] = true end
+					if fob.builderT2 then fobSet[fob.builderT2] = true end
+				end
+				for i = #builders, 1, -1 do
+					if fobSet[builders[i]] then
+						table.remove(builders, i)
+					end
+				end
+			end
+
+			-- Ora passo alla gestione dei costruttori idle in base (raccolta, repair, helpUnits...) (fino ad un numero max assoluto indicato nelle tabelle dei livelli
 			HandleIdleBuildersBehaviour(teamID, faction, builders, factories, config, teamBasePos[teamID])
+
+			-- Ed infine usiamo solo i builder rimasti davvero liberi dopo HandleIdleBuildersBehaviour (anche loro utilizzati fino ad un numero massimo assoluto indicato nella tabella FOB)
+			HandleFOBExpansion(teamID, faction, builders, teamBasePos[teamID], currentLvl, raggioDinamicoFactory)			
+			
 		end -- fine ProcessAITeam
 
 	function gadget:GameFrame(n)
@@ -1739,7 +2378,9 @@ local COMMANDER_BEHAVIOURS = {
 					else
 						teamFactions[teamID] = "ICU" -- Default se non trova nulla o è ICU
 					end
-					Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " detected Side: " .. lowerSide .. " -> Assigned Faction: " .. teamFactions[teamID])
+					if attivadebug then
+						Spring.Echo("WMRTS_contrMngm_AI: Team " .. teamID .. " detected Side: " .. lowerSide .. " -> Assigned Faction: " .. teamFactions[teamID])
+					end
 				end
 			end
 		end
@@ -1747,4 +2388,29 @@ local COMMANDER_BEHAVIOURS = {
 		for teamID, _ in pairs(aiTeamIDs) do
 			ProcessAITeam(teamID, n)
 		end
-	end -- fine function
+	end -- fine function game frame
+	
+	function gadget:UnitCreated(unitID, unitDefID, unitTeam)	-- callin unità creata
+	-- gestione degli estrattori per aggiungerli nella tabella "listupgrmetexT1" quando creati
+		local ud = UnitDefs[unitDefID]
+		if ud and MEX_T1_NAMES[ud.name] then
+			if not listupgrmetexT1[unitTeam] then
+				listupgrmetexT1[unitTeam] = {}
+			end
+			listupgrmetexT1[unitTeam][unitID] = {
+				isupgrading = false,
+				builderID   = nil,
+			}
+		end
+	-- fine	gestione degli estrattori	
+	end
+
+	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)	-- callin unità distrutta
+	-- gestione degli estrattori per rimozione dalla tabella "listupgrmetexT1" quando distrutti, ceduti ad altri team o altro che attiva il callin
+		if listupgrmetexT1[unitTeam] and listupgrmetexT1[unitTeam][unitID] then
+			listupgrmetexT1[unitTeam][unitID] = nil
+		end
+	-- fine	gestione degli estrattori		
+		builderTracker[unitID] = nil	-- elimino il costruttore dalla tabella, cosi da pulire la memoria
+	
+	end
