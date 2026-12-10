@@ -20,7 +20,8 @@
 --			type = strategicdefence 	-> unità fissa di difesa strategica ( Es bertha, corbuzz, toaster, ecc )
 --			type = strategicshield		-> unità fissa shield (plasma repulsor) -- viene utilizzata: a) nel gadget "longWeaponManagement" per identificare i plasma repulsor ed evitare di colpire bersagli all'interno dello scudo con l'artiglieria a lungo raggio; b) nel gadget "wmrts_AI_militaryMenagement.lua" come target obiettivo delle unità attaccanti
 --			tutte le unità che non sono identificate in questo database, prenderanno valore type = unknown , vedere poi la logica di targetin come gestirle
--- definizione della caratteristica "ignore": può essere true o false (se non dichiarata). Se True, l'unità, la struttura o la fabbrica ad esso associata verrà completamente ignorata dalla gestione del gadget "wmrts_AI_militaryMenagement.lua": quando creata dalla fabbrica, quell'unità non viene considerata nella gestione dei gruppi e non riceve ordini di targetin all'attacco. Sarà un altro Gadget oppure il Mission Editor a gestire l'unità (come ad esempio i costruttori). E' importante sapere che comunque, anche se ignorata, il gadget categorizza comunque l'unità come bersaglio target.
+-- definizione della caratteristica "ignore": può essere true o false (se non dichiarata). Se True, l'unità, la struttura o la fabbrica ad esso associata verrà completamente ignorata dalla gestione del gadget "wmrts_AI_militaryMenagement.lua": quando creata dalla fabbrica, quell'unità non viene considerata nella gestione dei gruppi e non riceve ordini di targetin all'attacco. Sarà un altro Gadget oppure il Mission Editor a gestire l'unità (come ad esempio i costruttori). E' importante sapere che comunque, anche se ignorata, il gadget military categorizza comunque l'unità come bersaglio target.
+-- definizione della caratteristica "constructionmanagementignore": può essere true o false di default (se non dichiarata). Se True, l'unità, la struttura o la fabbrica ad esso associata verrà completamente ignorata dalla gestione del gadget "wmrts_AI_constructionManagement.lua" (es. applicare ad un costruttore gestito dal mission editor o da un altro gadget, cosi non viene influenzato dalla ai wmrts_AI_constructionManagement.
 -- definizione della caratteristica "isLRA = true": se true, il gadget "wmrts_AI_longWeaponManagement.lua" vede l'unità come cannone Long Range Artillery (o un arma energetica a lungo raggio)
 -- definizione della caratteristica "isSILO = true": se true, il gadget "wmrts_AI_longWeaponManagement.lua" vede l'unità come silos di missili nucleari
 -- definizione della caratteristica "isAMD = true": se true, il gadget "wmrts_AI_longWeaponManagement.lua" vede l'unità come silos di difesa da missili nucleari
@@ -34,9 +35,9 @@
 
 local UNIT_DB = {
 	--------------------------------------------------------------------------------
-	-- UNITà CHE NON DEVONO ESSERE CONTROLLATE DALLA AI (Perchè controllate dal Mission Editor, identificate come *_noai)
+	-- UNITà CHE NON DEVONO ESSERE CONTROLLATE DALLA AI constructionmanagement (Perchè controllate SOLO dal Mission Editor, identificate come *_noai)
 	--------------------------------------------------------------------------------	
-["andhp_noai"] = { type = "building", ignore = true },
+["andhp_noai"] = { type = "building", ignore = true, constructionmanagementignore = true },
 ["andgaso_noai"] = { type = "hovercraft", ignore = true },
 ["andlipo_noai"] = { type = "hovercraft", ignore = true },
 ["andmisa_noai"] = { type = "hovercraft", ignore = true },
