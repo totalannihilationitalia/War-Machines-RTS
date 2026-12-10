@@ -87,6 +87,7 @@ local icona_prec         = "LuaUI/Images/menu/mainmenu/graphics_prec.png"
 local icona_succ         = "LuaUI/Images/menu/mainmenu/graphics_succ.png"
 local icona_graphicsmenu = "LuaUI/Images/menu/mainmenu/menu_graphics_icon.png"
 local button_back        = "LuaUI/Images/menu/mainmenu/menu_back.png"
+local button_next        = "LuaUI/Images/menu/mainmenu/menu_next.png"
 local button_close       = "LuaUI/Images/menu/mainmenu/menu_close.png"
 
 -- Fonts
@@ -130,14 +131,14 @@ local pagine = {
       tipo = "toggle",
       label = "Use LUPS effects",
       tooltip = "Enable Lua Particle System visual effects",
-      config = "LupsActive", default = 0,
+      config = "LupsActive", default = 1,
       widgets = { "Lups", "LupsManager" },
     },
     {
       tipo = "toggle",
       label = "Show ground projectile light",
       tooltip = "Projectiles cast dynamic light on the ground",
-      config = "ShowProjectile", default = 0,
+      config = "ShowProjectile", default = 1,
       widget = "Projectile lights",
     },
     {
@@ -151,7 +152,7 @@ local pagine = {
       tipo = "select",
       label = "Shadows",
       tooltip = "Set shadows quality (OFF, Full, Only units)",
-      config = "Shadows", default = 2,
+      config = "Shadows", default = 1,
       min = 0, max = 2,
       options = {
         [-1] = "Force OFF",
@@ -166,7 +167,7 @@ local pagine = {
       label = "Antialiasing level",
       tooltip = "Set MSAA level (0-32). Restart required to take effect",
       config = "MSAALevel", default = 0,
-      min = 0, max = 32,
+      min = 0, max = 8,				-- setto ad 8
       onChange = function(val)
         Spring.SendCommands("MSAALevel " .. val)
         if not msaa_avviso_mostrato then
@@ -202,14 +203,14 @@ local pagine = {
       tipo = "toggle",
       label = "Use bloom shader",
       tooltip = "Enable post-processing bloom glow effect",
-      config = "BloomshaderActive", default = 0,
+      config = "BloomshaderActive", default = 1,
       widget = "Bloom Shader",
     },
     {
       tipo = "toggle",
       label = "Use X-ray effects on units",
       tooltip = "Enable X-ray outline shader on units",
-      config = "XrayActive", default = 0,
+      config = "XrayActive", default = 1,
       widget = "XrayShader",
     },
     {
@@ -223,7 +224,7 @@ local pagine = {
       tipo = "toggle",
       label = "Show environment effects (snow, rain, etc)",
       tooltip = "Enable weather effects on supported maps",
-      config = "EnviroActive", default = 0,
+      config = "EnviroActive", default = 1,
       widget = "Snow",
     },
     {
@@ -277,7 +278,7 @@ local pagine = {
 --------------------------------------------------------------------------------
 local pulsanti_basso = {
   {
-    id = "back", text = "MAIN MENU", rx = 11, ry = -10, w = 76, h = 25, tex = button_back,
+    id = "back", text = "MAIN MENU", rx = 11, ry = -10, w = 76, h = 25, tex = button_back, textOx = 45, textOy = 9,
     onClick = function()
       Spring.SendCommands("open_WMRTS_menu")
       Spring.SendCommands("close_WMRTS_graphics")
@@ -291,7 +292,7 @@ local pulsanti_basso = {
     end
   },
   {
-    id = "next_page", text = "NEXT >", rx = 404, ry = -10, w = 76, h = 25, tex = button_close,
+    id = "next_page", text = "NEXT >", rx = 404, ry = -10, w = 76, h = 25, tex = button_next,
     visible = function() return #pagine > 1 end,
     onClick = function()
       if pagina_corrente < #pagine then pagina_corrente = pagina_corrente + 1 end
@@ -708,7 +709,10 @@ function widget:DrawScreen()
 
       font_generale:SetTextColor(1, 1, 1, 1)
       font_generale:Begin()
-      font_generale:Print(btn.text, bx1 + btn.w / 2, by1 + 9, 9, "ocn")
+--      font_generale:Print(btn.text, bx1 + btn.w / 2, by1 + 9, 9, "ocn")
+	  local tx = bx1 + (btn.textOx or (btn.w / 2))
+      local ty = by1 + (btn.textOy or 9)
+      font_generale:Print(btn.text, tx, ty, 9, btn.textFlag or "ocn") --
       font_generale:End()
     end
   end
