@@ -13,6 +13,8 @@ function widget:GetInfo()
 end
 -- 08/04/2026 -- modificato da molix, eliminato il fattore "scaling" per rendere più nitide le immagini. Utilizzati background images. 
 -- 03/12/2026 -- aggiungo i preset di scala. molix
+-- 11/12/2026 -- aggiungo lampeggia pulsante su richiesta (per le missioni tutorial)
+
 
 local stateTexture		= LUAUI_DIRNAME.."images/menu/resbar.dds"
 local buttonTexture		= LUAUI_DIRNAME.."images/menu/buildmenu/button.png"
@@ -35,6 +37,7 @@ local CanvasX,CanvasY = 1272,734 --resolution in which the widget was made (for 
 
 local iconScaling = true
 local updatehax = false
+local blinkTarget = nil -- verrà modificata da messaggio esterno, diventerà es. "icumetex", per far lampeggiare l'icona corrispondente, oppure nil per spegnere il lampeggio
 
 local UIPresets = VFS.Include("LuaUI/Configs/wmrts_ui_presets.lua") -- carico i preset 03/12/2026 
 
@@ -234,6 +237,34 @@ local function AutoResizeObjects(force)
 	end
 end
 
+local function SetBlinkTarget(target)
+	if not target or target == "" or target == "off" or target == "none" or target == "stop" then
+		blinkTarget = nil
+	else
+		blinkTarget = target:lower()
+	end
+end
+
+local function CmdMatchesBlink(cmd, target)
+	if not target or not cmd then return false end
+	if cmd.action then
+		local act = cmd.action:lower()
+		if act == target or act == ("buildunit_" .. target) then
+			return true
+		end
+	end
+	if cmd.id and cmd.id < 0 then
+		local udef = UnitDefs[-cmd.id]
+		if udef and udef.name and udef.name:lower() == target then
+			return true
+		end
+	end
+	if cmd.name and cmd.name:lower() == target then
+		return true
+	end
+	return false
+end
+
 local function CreateGrid(r)
 
 	local background = {"rectangle",
@@ -287,6 +318,14 @@ local function CreateGrid(r)
 	heldhighlight.border={1,1,0,0}
 	heldhighlight.texture = LUAUI_DIRNAME.."Images/menu/buildmenu/button-pushed_test.png"
 	heldhighlight.texturecolor={1,0.8,0,0.2}
+	
+	local blinkhighlight = Copy(selecthighlight, true)
+	blinkhighlight.texture = nil -- usa colore e bordo pieni (oppure metti una tua PNG dedicata)
+	blinkhighlight.texturecolor = nil
+	blinkhighlight.color = {1, 0.85, 0, 0.35}
+	blinkhighlight.border = {1, 1, 0, 1}
+	blinkhighlight.onupdate = nil
+	blinkhighlight.active = false
 	
 	local icon = {"rectangle",
 		px=0,py=0,
@@ -389,6 +428,7 @@ local function CreateGrid(r)
 	New(selecthighlight)
 	New(mouseoverhighlight)
 	New(heldhighlight)
+	New(blinkhighlight)
 	
 	--tooltip
 	background.mouseover = function(mx,my,self) SetTooltip(r.tooltip.background) end
@@ -404,7 +444,8 @@ local function CreateGrid(r)
 		["staterect"] = staterect,
 		["selecthighlight"] = selecthighlight,
 		["mouseoverhighlight"] = mouseoverhighlight,
-		["heldhighlight"] = heldhighlight,		
+		["heldhighlight"] = heldhighlight,	
+		["blinkhighlight"] = blinkhighlight,		
 	}
 end
 
@@ -439,7 +480,31 @@ local function UpdateGrid(g,cmds,ordertype)
 	if (curpage > g.pagecount) then
 		curpage = 1
 	end
-	
+-- cerco se l'icona da lampeggiare si trova in un altra pagina del menu --	
+	g.blinkPageDir = nil
+	if blinkTarget and #page > 1 then
+		local onCurPage = false
+		for i = 1, #page[curpage] do
+			if CmdMatchesBlink(page[curpage][i], blinkTarget) then
+				onCurPage = true
+				break
+			end
+		end
+		if not onCurPage then
+			for p = 1, #page do
+				if p ~= curpage then
+					for i = 1, #page[p] do
+						if CmdMatchesBlink(page[p][i], blinkTarget) then
+							g.blinkPageDir = (p > curpage) and 1 or -1
+							break
+						end
+					end
+				end
+				if g.blinkPageDir then break end
+			end
+		end
+	end
+-- 	
 	local iconsleft = (#icons-#page[curpage])
 	if (iconsleft > 0) then
 		for i=iconsleft+#page[curpage],#page[curpage]+1,-1 do
@@ -459,6 +524,8 @@ local function UpdateGrid(g,cmds,ordertype)
 		icon.active = nil --activate
 		icon.cmdname = cmd.name
 		icon.cmdid = cmd.id
+		icon.cmdaction = cmd.action
+		icon.unitname = (cmd.id and cmd.id < 0 and UnitDefs[-cmd.id]) and UnitDefs[-cmd.id].name or nil		
 		icon.texture = nil
 		if (cmd.texture) then
 			if (cmd.texture ~= "") then
@@ -618,10 +685,12 @@ local function ResizeGrid(g, r)
 	bg.ancora_y = r.ancora_y
 
 	local rsize = math.floor(r.isy * r.roundedPercentage)
-	for _, h in ipairs({g.selecthighlight, g.mouseoverhighlight, g.heldhighlight}) do
-		h.sx = r.isx
-		h.sy = r.isy
-		h.roundedsize = rsize
+	for _, h in ipairs({g.selecthighlight, g.mouseoverhighlight, g.heldhighlight, g.blinkhighlight}) do
+		if h then
+			h.sx = r.isx
+			h.sy = r.isy
+			h.roundedsize = rsize
+		end
 	end
 
 	local idx = 0
@@ -676,6 +745,18 @@ function widget:TextCommand(command)
 			Spring.Echo("Build/order menu icon spacing:  disabled")
 		end
 	end
+	if PassedStartupCheck then
+		if command == "blink" then
+			SetBlinkTarget(nil)
+			updatehax = true
+		else
+			local blinkArg = command:match("^blink%s+(.+)$")
+			if blinkArg then
+				SetBlinkTarget(blinkArg:match("^%s*(.-)%s*$"))
+				updatehax = true
+			end
+		end
+	end	
 end
 
 function widget:Initialize()
@@ -872,6 +953,53 @@ function widget:CommandsChanged()
 end
 local sec = 0
 local guishaderCheckInterval = 1
+
+local function UpdateBlinkHighlight(g)
+	if not g or not g.blinkhighlight then return end
+	local bh = g.blinkhighlight
+
+	if not blinkTarget or g.background.active == false then
+		bh.active = false
+		return
+	end
+
+	local targetObj = nil
+	for i = 1, #g.icons do
+		local ic = g.icons[i]
+		if ic.active ~= false then
+			if (ic.unitname and ic.unitname:lower() == blinkTarget)
+			or (ic.cmdaction and (ic.cmdaction:lower() == blinkTarget or ic.cmdaction:lower() == ("buildunit_" .. blinkTarget)))
+			or (ic.cmdname and ic.cmdname:lower() == blinkTarget) then
+				targetObj = ic
+				break
+			end
+		end
+	end
+
+	-- Se la costruzione è su un'altra pagina del buildmenu, fa lampeggiare la freccia pagina
+	if not targetObj and g.blinkPageDir then
+		if g.blinkPageDir > 0 and g.forward.active ~= false then
+			targetObj = g.forward
+		elseif g.blinkPageDir < 0 and g.backward.active ~= false then
+			targetObj = g.backward
+		end
+	end
+
+	if targetObj then
+		local pulse = 0.5 + 0.5 * math.sin(os.clock() * 8) -- velocità lampeggio
+		bh.px = targetObj.px
+		bh.py = targetObj.py
+		bh.sx = targetObj.sx
+		bh.sy = targetObj.sy
+		bh.iconscale = (iconScaling and targetObj.iconscale or 1)
+		bh.color = {1, 0.85, 0, 0.15 + 0.45 * pulse}
+		bh.border = {1, 1, 0, 0.35 + 0.65 * pulse}
+		bh.active = nil -- "nil" = visibile nel Red UI Framework
+	else
+		bh.active = false
+	end
+end
+
 function widget:Update(dt)
 	sec=sec+dt
 	if (sec>1/guishaderCheckInterval) then
@@ -903,4 +1031,6 @@ function widget:Update(dt)
 			updatehax2 = false
 		end
 	end
+	UpdateBlinkHighlight(buildmenu)
+	UpdateBlinkHighlight(ordermenu)	
 end
