@@ -18,6 +18,7 @@ end
 -- 08/07/2026 = si aggiungono le icone delle unit deployed (garage)
 -- 21/07/2026 = miglioro il codice, cerco di non fare un check su tutte le unità, ma creo una tabella con le sole unità da controllare, per alleggerire il codice. Molix
 -- 15/09/2026 = Aggiungo le icone ai truck di trasporto livrium. Molix
+-- 17/12/2026 = risolto bug di nil value per Marker applicati a unità fuori LOS
 
 -- Lista icone x missioni
 -- type = 1 -> icone di attacco
@@ -348,7 +349,9 @@ end
 
 -- funzione per disegnare i marcatori laterali
 local function DrawEdgeMarker(wx, wy, wz, type)
+	if not wx or not wy or not wz then return end
     local sx, sy, sz = Spring.WorldToScreenCoords(wx, wy, wz)
+	if not sx or not sy or not sz then return end
     local margin = 40 -- Distanza dal bordo dello schermo
     
     -- Se sz > 1 l'oggetto è dietro la telecamera
@@ -361,6 +364,11 @@ local function DrawEdgeMarker(wx, wy, wz, type)
         if sz > 1 then
             dx, dy = -dx, -dy
         end
+
+        -- Evita divisioni per zero / NaN se dx e dy sono 0
+        if dx == 0 and dy == 0 then
+            dy = -1
+        end		
         
         -- Calcolo dell'angolo per la rotazione della freccia
         local angle = math.atan2(dy, dx)
@@ -370,8 +378,8 @@ local function DrawEdgeMarker(wx, wy, wz, type)
         local edgeX = centerX + dx
         local edgeY = centerY + dy
         
-        local ratioX = (vsx * 0.5 - margin) / math.abs(dx)
-        local ratioY = (vsy * 0.5 - margin) / math.abs(dy)
+        local ratioX = (dx ~= 0) and ((vsx * 0.5 - margin) / math.abs(dx)) or math.huge
+        local ratioY = (dy ~= 0) and ((vsy * 0.5 - margin) / math.abs(dy)) or math.huge
         local ratio = math.min(ratioX, ratioY)
         
         edgeX = centerX + dx * ratio
@@ -410,20 +418,19 @@ end
 
 -- Disegna le auree (Sotto le unità)
 function widget:DrawWorldPreUnit()
-    for uID, data in pairs(unitsWithIcons) do
-		if Spring.ValidUnitID(uID) then		-- e l'unità è ancora viva
-			-- Disegniamo l'aurea solo se l'unità è effettivamente visibile alla telecamera
-			if Spring.IsUnitVisible(uID) then
+	for uID, data in pairs(unitsWithIcons) do
+			if Spring.ValidUnitID(uID) and Spring.IsUnitVisible(uID) then
 				local x, y, z = Spring.GetUnitPosition(uID)
-				if data.objType > 0 then
-					DrawAura(x, y, z, data.objType)
-				end
-				if data.extType > 1.0 then
-					DrawMetalAura(x, y, z, data.extType)
+				if x and y and z then
+					if data.objType > 0 then
+						DrawAura(x, y, z, data.objType)
+					end
+					if data.extType > 1.0 then
+						DrawMetalAura(x, y, z, data.extType)
+					end
 				end
 			end
 		end
-    end
 
     -- Auree Punti Fissi
     for i=1, MAX_FIXED_POINTS do
@@ -443,9 +450,11 @@ function widget:DrawWorld()
     
     -- 1. Gestione UNITA'
     for uID, data in pairs(unitsWithIcons) do
-        if Spring.IsUnitVisible(uID) then
+if Spring.ValidUnitID(uID) and Spring.IsUnitVisible(uID) then
             local x, y, z = Spring.GetUnitPosition(uID)
-            local h = data.height
+            if x and y and z then
+                local h = data.height
+
 
             if data.objType > 0 then
                 DrawIcon(x, y, z, h, data.objType)
@@ -472,8 +481,9 @@ function widget:DrawWorld()
             if data.isGarage == 1 then
                 DrawGarageIcon(x, y, z, h)
             end
-        end
-    end
+        end -- chiude: if x and y and z
+    end -- chiude: if Spring.ValidUnitID
+end -- chiude: for uID, data
 
     -- 2. Gestione PUNTI FISSI (Marker)
     for i=1, MAX_FIXED_POINTS do
@@ -536,9 +546,12 @@ end
 function widget:DrawScreen()
     -- 1. Unità Obbiettivo
     for uID, data in pairs(unitsWithIcons) do
-        if data.objType > 0 then
+--        if data.objType > 0 then
+		  if data.objType > 0 and Spring.ValidUnitID(uID) then
             local x, y, z = Spring.GetUnitPosition(uID)
-            DrawEdgeMarker(x, y, z, data.objType)
+			if x and y and z then
+				DrawEdgeMarker(x, y, z, data.objType)
+			end
         end
     end
 
